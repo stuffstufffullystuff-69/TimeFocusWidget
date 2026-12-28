@@ -948,7 +948,7 @@
     <header class="topbar">
       <div class="task-pill" id="topTaskPill" title="Tap to scroll to active task">
         <span class="status-dot" id="topDot"></span>
-        <span class="task-pill-text" id="topTaskName">Plan today's priorities</span>
+        <span class="task-pill-text" id="topTaskName">No active task</span>
       </div>
       <button type="button" class="icon-btn" id="formatToggleBtn" aria-label="Toggle 12-hour or 24-hour clock">12H</button>
       <button type="button" class="icon-btn" id="customizeBtn" aria-label="Open Customize Settings" title="Customize">⚙</button>
@@ -969,8 +969,8 @@
                   stroke-dasharray="289.03" stroke-dashoffset="0"></circle>
         </svg>
         <div class="ring-center">
-          <div class="ring-pct" id="ringPct">100%</div>
-          <div class="ring-mmss" id="ringMmss">25:00</div>
+          <div class="ring-pct" id="ringPct">0%</div>
+          <div class="ring-mmss" id="ringMmss">00:00</div>
         </div>
       </div>
     </section>
@@ -999,7 +999,7 @@
         </div>
 
         <div class="active-task-row">
-          <div class="active-task-title" id="activeTaskTitle">Plan today's priorities</div>
+          <div class="active-task-title empty" id="activeTaskTitle">All clear — add a task below</div>
           <div class="task-actions">
             <button type="button" class="act-btn play" id="playPauseBtn" aria-label="Play or pause task timer">▶</button>
             <button type="button" class="act-btn done" id="completeBtn" aria-label="Complete active task">✓</button>
@@ -1008,8 +1008,8 @@
         </div>
 
         <div class="progress-meta">
-          <button type="button" class="time-toggle-chip" id="timeSelectorToggle">⏱ 25m ⌄</button>
-          <span class="progress-text" id="progressText">0% of 25m goal</span>
+          <button type="button" class="time-toggle-chip" id="timeSelectorToggle">🕒 Set task time ⌄</button>
+          <span class="progress-text" id="progressText">00:00 ready</span>
         </div>
 
         <div class="progress-track">
@@ -1060,6 +1060,7 @@
               <div class="time-picker-12h" id="dayEndPicker"></div>
             </div>
           </div>
+          <button type="button" class="mini-btn" id="setFull24Btn" style="width:100%; margin-top:6px;">Set Full 24 Hours (12:00 AM – 12:00 AM)</button>
         </div>
 
         <div>
@@ -1098,9 +1099,9 @@
       <!-- Bottom Free Time Summary -->
       <section class="summary-card">
         <div>
-          <div class="eyebrow" style="margin-bottom:3px;">FREE TIME WITHOUT TASKS</div>
-          <div class="summary-main" id="summaryMain">0m free of 13h</div>
-          <div class="summary-sub" id="summarySub">9:00 AM – 10:00 PM</div>
+          <div class="eyebrow" style="margin-bottom:3px;">FREE TIME</div>
+          <div class="summary-main" id="summaryMain">24h</div>
+          <div class="summary-sub" id="summarySub"></div>
         </div>
         <div class="free-ring-wrap">
           <svg viewBox="0 0 64 64" aria-hidden="true">
@@ -1145,17 +1146,15 @@
           collapsed: false,
           timeSelectorOpen: false,
           customizeOpen: false,
-          dayStart: "09:00",
-          dayEnd: "22:00",
+          dayStart: "00:00",
+          dayEnd: "24:00",
           defaultDurationMin: 25,
           completedCount: 0,
-          activeTaskId: "t1",
+          activeTaskId: null,
           running: false,
           lastTickMs: null,
           busyBlocks: [],
-          tasks: [
-            Object.assign({ id: "t1", title: "Plan today's priorities", durationMin: 25, elapsedSec: 0 }, defaultTaskTimes(25))
-          ]
+          tasks: []
         };
       }
 
@@ -1172,6 +1171,11 @@
           merged.opacity = Math.max(55, Math.min(100, Number(merged.opacity) || 95));
           merged.defaultDurationMin = Math.max(1, Math.min(480, Number(merged.defaultDurationMin) || 25));
           merged.completedCount = Math.max(0, Number(merged.completedCount) || 0);
+          if ((merged.dayStart === "09:00" && merged.dayEnd === "22:00") ||
+              (merged.dayStart === "00:00" && merged.dayEnd === "12:00")) {
+            merged.dayStart = "00:00";
+            merged.dayEnd = "24:00";
+          }
           // Reconcile elapsed time if timer was running before closing
           if (merged.running && merged.lastTickMs) {
             const active = merged.tasks.find(t => t.id === merged.activeTaskId);
@@ -1323,9 +1327,13 @@
       function getScheduleStats() {
         const now = new Date();
         const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-        const startMin = toMinutes(state.dayStart);
-        let endMin = toMinutes(state.dayEnd);
-        if (endMin <= startMin) endMin = Math.min(23 * 60 + 59, startMin + 60);
+        const startMin = state.dayStart === "24:00" ? 1440 : toMinutes(state.dayStart);
+        let endMin = state.dayEnd === "24:00" ? 1440 : toMinutes(state.dayEnd);
+        if (state.dayStart === "00:00" && (state.dayEnd === "24:00" || state.dayEnd === "00:00")) {
+          endMin = 1440;
+        } else if (endMin <= startMin) {
+          endMin = Math.min(1440, startMin + 60);
+        }
 
         const totalDayMin = Math.max(1, endMin - startMin);
         const effNow = Math.max(startMin, Math.min(endMin, nowMin));
@@ -1345,19 +1353,36 @@
         }
 
         const dayLeftMin = Math.max(0, endMin - effNow);
-        const rawAvailMin = Math.max(0, dayLeftMin - busyLeftMin);
         const taskRemMin = state.tasks.reduce((sum, t) => {
           const remSec = Math.max(0, (t.durationMin * 60) - (t.elapsedSec || 0));
           return sum + remSec / 60;
         }, 0);
 
-        const netFreeMin = rawAvailMin - taskRemMin;
-        const overbooked = netFreeMin < -0.5;
-        const freePct = totalDayMin > 0 ? Math.max(0, Math.min(100, Math.round((Math.max(0, netFreeMin) / totalDayMin) * 100))) : 0;
+        // Gross unscheduled time for the entire day (merging all tasks + busy blocks so overlaps aren't double-counted)
+        const allScheduled = [];
+        for (const b of state.busyBlocks) {
+          if (b && b.start && b.end) allScheduled.push({ start: b.start, end: b.end, title: b.title || "Busy" });
+        }
+        for (const t of state.tasks) {
+          ensureTaskClock(t);
+          allScheduled.push({ start: t.start, end: t.end, title: t.title || "Task" });
+        }
+        const mergedAll = mergeIntervals(allScheduled);
+        let scheduledTotalMin = 0;
+        for (const iv of mergedAll) {
+          const sClamped = Math.max(iv.start, startMin);
+          const eClamped = Math.min(iv.end, endMin);
+          if (eClamped > sClamped) scheduledTotalMin += (eClamped - sClamped);
+        }
+
+        const grossFreeMin = Math.max(0, totalDayMin - scheduledTotalMin);
+        const netFreeMin = grossFreeMin;
+        const overbooked = scheduledTotalMin > totalDayMin;
+        const freePct = totalDayMin > 0 ? Math.max(0, Math.min(100, Math.round((grossFreeMin / totalDayMin) * 100))) : 0;
 
         return {
           now, nowMin, startMin, endMin, totalDayMin,
-          dayLeftMin, busyLeftMin, rawAvailMin, taskRemMin, netFreeMin,
+          dayLeftMin, busyLeftMin, scheduledTotalMin, taskRemMin, netFreeMin,
           overbooked, freePct, activeBusy, nextBusy
         };
       }
@@ -1480,9 +1505,23 @@
       );
       const dayEndTP = createTimePicker12h(
         document.getElementById("dayEndPicker"),
-        state.dayEnd,
-        (val) => { state.dayEnd = val; saveState(); render(); }
+        state.dayEnd === "24:00" ? "00:00" : state.dayEnd,
+        (val) => {
+          state.dayEnd = (val === "00:00" && state.dayStart === "00:00") ? "24:00" : val;
+          saveState();
+          render();
+        }
       );
+
+      document.getElementById("setFull24Btn").addEventListener("click", () => {
+        state.dayStart = "00:00";
+        state.dayEnd = "24:00";
+        dayStartTP.setHhmm("00:00");
+        dayEndTP.setHhmm("00:00");
+        saveState();
+        render();
+        showToast("Set to full 24-hour day (until midnight).");
+      });
       const busyStartTP = createTimePicker12h(document.getElementById("busyStartPicker"), "14:00", null);
       const busyEndTP = createTimePicker12h(document.getElementById("busyEndPicker"), "15:00", null);
 
@@ -1642,15 +1681,16 @@
         heroEyebrow.textContent = "HOURS LEFT TODAY";
         heroFree.textContent = formatDuration(stats.dayLeftMin);
         heroFree.classList.remove("overbooked");
+        const endLabel = stats.endMin >= 1440 ? (state.use24h ? "24:00" : "12:00 AM") : formatClockMin(stats.endMin, state.use24h);
         if (stats.dayLeftMin <= 0) {
-          heroSub.textContent = "Day ended at " + formatClockMin(stats.endMin, state.use24h);
+          heroSub.textContent = "Day ended";
         } else if (stats.nowMin < stats.startMin) {
-          heroSub.textContent = "Starts at " + formatClockMin(stats.startMin, state.use24h) + " • Ends " + formatClockMin(stats.endMin, state.use24h);
+          heroSub.textContent = "Starts at " + formatClockMin(stats.startMin, state.use24h);
         } else {
           const extras = [];
           if (stats.taskRemMin > 0) extras.push(formatDuration(stats.taskRemMin) + " tasks");
           if (stats.busyLeftMin > 0) extras.push(formatDuration(stats.busyLeftMin) + " busy");
-          heroSub.textContent = "Until " + formatClockMin(stats.endMin, state.use24h) + (extras.length ? " • " + extras.join(" · ") : "");
+          heroSub.textContent = extras.join(" · ");
         }
 
         // Countdown circle (00:00 when no active task)
@@ -1733,12 +1773,9 @@
         }
 
         // Summary bottom card
-        document.getElementById("summaryMain").textContent = stats.overbooked
-          ? "Overbooked by " + formatDuration(Math.abs(stats.netFreeMin))
-          : formatDuration(stats.netFreeMin) + " free of " + formatDuration(stats.totalDayMin);
+        document.getElementById("summaryMain").textContent = formatDuration(stats.netFreeMin);
         document.getElementById("summarySub").textContent =
-          formatClockMin(stats.startMin, state.use24h) + " – " + formatClockMin(stats.endMin, state.use24h) +
-          (stats.busyLeftMin > 0 ? " • " + formatDuration(stats.busyLeftMin) + " busy" : "");
+          stats.scheduledTotalMin > 0 ? formatDuration(stats.scheduledTotalMin) + " scheduled" : "Nothing scheduled";
 
         const freeArc = document.getElementById("freeRingArc");
         const freeOffset = FREE_CIRC * (1 - stats.freePct / 100);
