@@ -1079,6 +1079,11 @@
           <div class="busy-list" id="busyList"></div>
         </div>
 
+        <div class="picker-row" style="justify-content:space-between;">
+          <span class="picker-label" style="min-width:auto;">Auto-start tasks at scheduled time</span>
+          <button type="button" class="mini-btn orange" id="autoStartToggleBtn" style="height:32px; padding:0 12px;">ON</button>
+        </div>
+
         <div>
           <div class="section-title">Glass Opacity</div>
           <div class="slider-row">
@@ -1136,6 +1141,7 @@
           use24h: false,
           opacity: 95,
           soundOn: true,
+          autoStartEnabled: true,
           collapsed: false,
           timeSelectorOpen: false,
           customizeOpen: false,
@@ -1720,6 +1726,11 @@
         document.getElementById("customizePanel").classList.toggle("open", state.customizeOpen);
         document.getElementById("opacitySlider").value = state.opacity;
         document.getElementById("opacityVal").textContent = state.opacity + "%";
+        const autoBtn = document.getElementById("autoStartToggleBtn");
+        if (autoBtn) {
+          autoBtn.textContent = state.autoStartEnabled ? "ON" : "OFF";
+          autoBtn.classList.toggle("orange", Boolean(state.autoStartEnabled));
+        }
 
         // Summary bottom card
         document.getElementById("summaryMain").textContent = stats.overbooked
@@ -1782,6 +1793,12 @@
         render();
       });
 
+      document.getElementById("autoStartToggleBtn").addEventListener("click", () => {
+        state.autoStartEnabled = !state.autoStartEnabled;
+        saveState();
+        render();
+      });
+
       document.getElementById("collapseBtn").addEventListener("click", () => {
         state.collapsed = !state.collapsed;
         saveState();
@@ -1816,6 +1833,7 @@
         const active = getActiveTask();
         if (!active) return;
         active.elapsedSec = 0;
+        active.autoStarted = false;
         state.running = false;
         state.lastTickMs = null;
         saveState();
@@ -1878,6 +1896,7 @@
         saveState();
         render();
         showToast('Saved "' + newTask.title + '" (' + formatClockMin(startMin, false) + ' – ' + formatClockMin(endMin, false) + ') • Timer at 00:00');
+        checkScheduledAutoStart();
       }
 
       document.getElementById("quickAddForm").addEventListener("submit", (e) => {
@@ -1938,8 +1957,35 @@
         render();
       });
 
+      function checkScheduledAutoStart() {
+        if (!state.autoStartEnabled || !state.tasks.length) return;
+        const now = new Date();
+        const nowSecOfDay = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+
+        // Find any scheduled task whose clock window [start, end) is active right now and hasn't auto-started yet
+        for (const t of state.tasks) {
+          ensureTaskClock(t);
+          if (t.autoStarted) continue;
+          const startSec = toMinutes(t.start) * 60;
+          const endSec = toMinutes(t.end) * 60;
+          if (nowSecOfDay >= startSec && nowSecOfDay < endSec) {
+            t.autoStarted = true;
+            state.activeTaskId = t.id;
+            // Sync elapsed time to how far into the scheduled window we are (0 if starting right on time)
+            t.elapsedSec = Math.max(t.elapsedSec || 0, Math.min(endSec - startSec, nowSecOfDay - startSec));
+            state.running = true;
+            state.lastTickMs = Date.now();
+            playChime();
+            showToast('🕒 Started "' + t.title + '" (' + formatClockMin(toMinutes(t.start), state.use24h) + ' – ' + formatClockMin(toMinutes(t.end), state.use24h) + ')');
+            saveState();
+            return;
+          }
+        }
+      }
+
       // Main 1-second ticker loop
       setInterval(() => {
+        checkScheduledAutoStart();
         const active = getActiveTask();
         if (state.running && active) {
           const nowMs = Date.now();
