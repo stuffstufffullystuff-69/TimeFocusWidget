@@ -1,0 +1,1965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b0e16" />
+  <title>Time &amp; Focus Widget</title>
+  <style>
+    :root {
+      --bg-page: #070a10;
+      --bg-card: #121620;
+      --bg-elev: #1b2130;
+      --bg-input: #0e121a;
+      --border-subtle: #283042;
+      --text-primary: #ffffff;
+      --text-secondary: #cbd5e1;
+      --text-muted: #8893a7;
+      --orange: #f97316;
+      --orange-hover: #fb923c;
+      --orange-soft: #2c1d13;
+      --accent: #f97316;
+      --accent-soft: #2d1d14;
+      --accent-border: #3f2e24;
+      --ring-track: #2a3142;
+      --green: #22c55e;
+      --green-soft: #102a1d;
+      --danger: #ff3b00;
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
+      --widget-opacity: 0.95;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: radial-gradient(circle at 50% 0%, #172033 0%, #090c14 55%, #05070c 100%);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
+    }
+
+    .widget-shell {
+      width: 100%;
+      max-width: 430px;
+      background: rgba(18, 22, 32, var(--widget-opacity));
+      border: 1.5px solid var(--accent-border);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      box-shadow: 0 22px 55px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .task-pill {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+      padding: 7px 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+      box-shadow: 0 0 8px var(--accent);
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .task-pill-text {
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .icon-btn {
+      height: 36px;
+      min-width: 36px;
+      padding: 0 9px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 11px;
+      background: var(--bg-elev);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.94);
+    }
+
+    .icon-btn.orange {
+      background: var(--orange);
+      border-color: var(--orange);
+      color: #ffffff;
+    }
+
+    .icon-btn.orange:hover {
+      background: var(--orange-hover);
+    }
+
+    /* Hero Row */
+    .hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 2px 2px 12px;
+    }
+
+    .hero-left {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .eyebrow {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .hero-time {
+      font-size: clamp(32px, 10vw, 44px);
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .hero-time.overbooked {
+      color: #ff6200;
+    }
+
+    .hero-sub {
+      margin-top: 5px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.3;
+    }
+
+    .countdown-wrap {
+      position: relative;
+      width: 108px;
+      height: 108px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .countdown-wrap svg {
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+    }
+
+    .countdown-wrap.wiggle {
+      animation: wiggle 0.35s ease;
+    }
+
+    @keyframes wiggle {
+      0% { transform: rotate(0deg) scale(1); }
+      25% { transform: rotate(-4deg) scale(1.03); }
+      55% { transform: rotate(4deg) scale(1.03); }
+      100% { transform: rotate(0deg) scale(1); }
+    }
+
+    .ring-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .ring-pct {
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ring-mmss {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    /* Clock & date strip + arrow toggle */
+    .clock-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .clock-pill {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border-subtle);
+      border-radius: 13px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .clock-pill .date-muted {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .collapse-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      border: 1px solid #4a301d;
+      background: var(--orange-soft);
+      color: var(--orange);
+      font-size: 16px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .collapse-btn:active {
+      transform: scale(0.93);
+    }
+
+    /* Collapsible body */
+    .widget-body {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .widget-body.hidden {
+      display: none;
+    }
+
+    .card {
+      background: rgba(27, 33, 48, 0.72);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 13px;
+    }
+
+    /* Ongoing task card */
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .card-label-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .done-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--orange);
+      background: var(--orange-soft);
+      border: 1px solid #4a301d;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .elapsed-readout {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .active-task-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .active-task-title {
+      flex: 1;
+      min-width: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    .active-task-title.empty {
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    .task-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .act-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font-size: 16px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .act-btn:active {
+      transform: scale(0.92);
+    }
+
+    .act-btn.play {
+      background: var(--orange);
+      border-color: var(--orange);
+      color: #ffffff;
+    }
+
+    .act-btn.done {
+      background: var(--green-soft);
+      border-color: #1f5c3a;
+      color: var(--green);
+    }
+
+    /* Progress bar */
+    .progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .time-toggle-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--orange-soft);
+      border: 1px solid #4a301d;
+      color: var(--orange);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .progress-text {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg-input);
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--orange), #fb923c);
+      transition: width 0.25s ease;
+    }
+
+    /* Collapsible Time Selector Bar */
+    .time-selector {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 9px;
+      margin-bottom: 10px;
+    }
+
+    .time-selector.open {
+      display: flex;
+    }
+
+    .clock-duration-note {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--orange);
+      text-align: center;
+      padding-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .preset-btn {
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elev);
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .preset-btn.active {
+      background: var(--orange-soft);
+      border-color: var(--orange);
+      color: var(--orange);
+    }
+
+    .custom-min-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .custom-min-row input {
+      flex: 1;
+      height: 38px;
+      min-width: 0;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-size: 15px;
+      font-weight: 600;
+      text-align: center;
+      padding: 0 8px;
+    }
+
+    .mini-btn {
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elev);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .mini-btn.orange {
+      background: var(--orange);
+      border-color: var(--orange);
+      color: #fff;
+    }
+
+    /* Seamless Quick Add */
+    .quick-add-form {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .quick-add-input {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 0 13px;
+      color: var(--text-primary);
+      font-size: 16px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .quick-add-input:focus {
+      border-color: var(--orange);
+    }
+
+    .quick-add-input::placeholder {
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    .quick-add-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      border: none;
+      background: var(--orange);
+      color: #ffffff;
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .quick-add-btn:active {
+      transform: scale(0.93);
+    }
+
+    .quick-add-form.shake {
+      animation: shake 0.35s ease;
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+
+    .toast {
+      margin-top: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #ffd000;
+      background: rgba(77, 18, 0, 0.75);
+      border: 1px solid #ff6200;
+      border-radius: 10px;
+      padding: 7px 10px;
+      display: none;
+    }
+
+    .toast.visible {
+      display: block;
+    }
+
+    /* Queue list */
+    .queue-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .queue-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 11px;
+      padding: 9px 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+
+    .queue-item.active {
+      border-color: var(--orange);
+      background: rgba(44, 29, 19, 0.45);
+    }
+
+    .queue-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .queue-name {
+      flex: 1;
+      min-width: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .queue-dur {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .queue-del {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .queue-del:active {
+      background: rgba(255, 59, 0, 0.2);
+      color: #ff6200;
+    }
+
+    /* Customize panel */
+    .customize-panel {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .customize-panel.open {
+      display: flex;
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .picker-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .picker-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 8px 10px;
+    }
+
+    .picker-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      min-width: 44px;
+    }
+
+    .time-picker-12h {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .tp-select {
+      height: 36px;
+      min-width: 48px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 9px;
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 700;
+      text-align: center;
+      padding: 0 4px;
+      outline: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tp-colon {
+      color: var(--text-muted);
+      font-weight: 800;
+    }
+
+    .tp-ampm {
+      height: 36px;
+      min-width: 48px;
+      border-radius: 9px;
+      border: none;
+      background: var(--orange);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .tp-ampm:active {
+      transform: scale(0.94);
+    }
+
+    .busy-title-input {
+      width: 100%;
+      height: 40px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 11px;
+      padding: 0 12px;
+      color: var(--text-primary);
+      font-size: 15px;
+      outline: none;
+      margin-bottom: 8px;
+    }
+
+    .busy-title-input:focus {
+      border-color: var(--orange);
+    }
+
+    .busy-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .busy-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+    }
+
+    .busy-item-meta {
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--orange);
+      height: 6px;
+    }
+
+    .slider-val {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      min-width: 38px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .reset-all-btn {
+      width: 100%;
+      height: 38px;
+      border-radius: 11px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .reset-all-btn.confirm {
+      border-color: #ff6200;
+      background: #4d1200;
+      color: #ffd000;
+    }
+
+    /* Bottom free summary */
+    .summary-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(27, 33, 48, 0.55);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .summary-main {
+      font-size: 15px;
+      font-weight: 750;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .summary-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .free-ring-wrap {
+      position: relative;
+      width: 60px;
+      height: 60px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .free-ring-wrap svg {
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+    }
+
+    .free-ring-pct {
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .free-ring-lbl {
+      font-size: 8.5px;
+      font-weight: 800;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      margin-top: 1px;
+    }
+
+    .hint-footer {
+      text-align: center;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 10px;
+      opacity: 0.85;
+    }
+  </style>
+</head>
+<body>
+  <main class="widget-shell" id="widgetShell" aria-label="Mobile Time and Focus Widget">
+    <!-- Top bar -->
+    <header class="topbar">
+      <div class="task-pill" id="topTaskPill" title="Tap to scroll to active task">
+        <span class="status-dot" id="topDot"></span>
+        <span class="task-pill-text" id="topTaskName">Plan today's priorities</span>
+      </div>
+      <button type="button" class="icon-btn" id="formatToggleBtn" aria-label="Toggle 12-hour or 24-hour clock">12H</button>
+      <button type="button" class="icon-btn" id="customizeBtn" aria-label="Open Customize Settings" title="Customize">⚙</button>
+      <button type="button" class="icon-btn orange" id="soundToggleBtn" aria-label="Toggle sound chime" title="Sound">🔔</button>
+    </header>
+
+    <!-- Hero Row -->
+    <section class="hero">
+      <div class="hero-left">
+        <div class="eyebrow" id="heroEyebrow">HOURS LEFT TODAY</div>
+        <div class="hero-time" id="heroFreeTime">0m</div>
+        <div class="hero-sub" id="heroSub">Calculating schedule…</div>
+      </div>
+      <div class="countdown-wrap" id="countdownWrap" title="Tap to start or pause task timer">
+        <svg viewBox="0 0 110 110" aria-hidden="true">
+          <circle cx="55" cy="55" r="46" fill="none" stroke="var(--ring-track)" stroke-width="9"></circle>
+          <circle id="taskRingArc" cx="55" cy="55" r="46" fill="none" stroke="var(--orange)" stroke-width="9" stroke-linecap="round"
+                  stroke-dasharray="289.03" stroke-dashoffset="0"></circle>
+        </svg>
+        <div class="ring-center">
+          <div class="ring-pct" id="ringPct">100%</div>
+          <div class="ring-mmss" id="ringMmss">25:00</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Clock & date strip + arrow-only toggle -->
+    <div class="clock-row">
+      <div class="clock-pill" id="clockPill">
+        <span>🕒</span>
+        <span id="liveClock">--:--:--</span>
+        <span class="date-muted" id="liveDate">• ---</span>
+      </div>
+      <button type="button" class="collapse-btn" id="collapseBtn" aria-label="Collapse or expand widget body" aria-expanded="true">⌃</button>
+    </div>
+
+    <!-- Collapsible Body -->
+    <div class="widget-body" id="widgetBody">
+      <!-- Ongoing Task Card -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-label-group">
+            <span class="status-dot" id="taskCardDot"></span>
+            <span class="eyebrow" style="margin:0;">ONGOING TASK</span>
+            <span class="done-badge" id="doneBadge">0 done</span>
+          </div>
+          <span class="elapsed-readout" id="elapsedReadout">00:00</span>
+        </div>
+
+        <div class="active-task-row">
+          <div class="active-task-title" id="activeTaskTitle">Plan today's priorities</div>
+          <div class="task-actions">
+            <button type="button" class="act-btn play" id="playPauseBtn" aria-label="Play or pause task timer">▶</button>
+            <button type="button" class="act-btn done" id="completeBtn" aria-label="Complete active task">✓</button>
+            <button type="button" class="act-btn" id="resetTimerBtn" aria-label="Reset active task timer">↺</button>
+          </div>
+        </div>
+
+        <div class="progress-meta">
+          <button type="button" class="time-toggle-chip" id="timeSelectorToggle">⏱ 25m ⌄</button>
+          <span class="progress-text" id="progressText">0% of 25m goal</span>
+        </div>
+
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+
+        <!-- Collapsible Conventional 12-Hour AM/PM Task Clock -->
+        <div class="time-selector" id="timeSelectorBar">
+          <div class="picker-grid">
+            <div class="picker-row">
+              <span class="picker-label">From</span>
+              <div class="time-picker-12h" id="taskStartPicker"></div>
+            </div>
+            <div class="picker-row">
+              <span class="picker-label">To</span>
+              <div class="time-picker-12h" id="taskEndPicker"></div>
+            </div>
+          </div>
+          <div class="clock-duration-note" id="taskClockSummary">Scheduled for 25m</div>
+        </div>
+
+        <!-- Seamless 1-Line Quick Add -->
+        <form class="quick-add-form" id="quickAddForm" autocomplete="off">
+          <input type="text" class="quick-add-input" id="quickAddInput" placeholder="Add a task &amp; press Enter…" maxlength="60" aria-label="New task name" />
+          <button type="submit" class="quick-add-btn" aria-label="Add task">+</button>
+        </form>
+
+        <div class="toast" id="toastMsg" role="status"></div>
+
+        <!-- Multi-task Queue -->
+        <div class="queue-list" id="queueList"></div>
+      </section>
+
+      <!-- Customize Panel -->
+      <section class="card customize-panel" id="customizePanel">
+        <div>
+          <div class="section-title">Active Day Hours (12-Hour Clock)</div>
+          <div class="picker-grid">
+            <div class="picker-row">
+              <span class="picker-label">Start</span>
+              <div class="time-picker-12h" id="dayStartPicker"></div>
+            </div>
+            <div class="picker-row">
+              <span class="picker-label">End</span>
+              <div class="time-picker-12h" id="dayEndPicker"></div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="section-title">Add Busy Block</div>
+          <input type="text" class="busy-title-input" id="busyTitleInput" placeholder="Label (e.g. Class, Meeting, Lunch)" maxlength="40" aria-label="Busy block label" />
+          <div class="picker-grid">
+            <div class="picker-row">
+              <span class="picker-label">From</span>
+              <div class="time-picker-12h" id="busyStartPicker"></div>
+            </div>
+            <div class="picker-row">
+              <span class="picker-label">To</span>
+              <div class="time-picker-12h" id="busyEndPicker"></div>
+            </div>
+          </div>
+          <button type="button" class="mini-btn orange" id="addBusyBtn" style="width:100%; margin-top:8px;">+ Add Busy Block</button>
+          <div class="busy-list" id="busyList"></div>
+        </div>
+
+        <div>
+          <div class="section-title">Glass Opacity</div>
+          <div class="slider-row">
+            <input type="range" id="opacitySlider" min="55" max="100" step="1" value="95" aria-label="Widget opacity" />
+            <span class="slider-val" id="opacityVal">95%</span>
+          </div>
+        </div>
+
+        <button type="button" class="reset-all-btn" id="resetAllBtn">Reset Tasks &amp; Defaults</button>
+      </section>
+
+      <!-- Bottom Free Time Summary -->
+      <section class="summary-card">
+        <div>
+          <div class="eyebrow" style="margin-bottom:3px;">FREE TIME WITHOUT TASKS</div>
+          <div class="summary-main" id="summaryMain">0m free of 13h</div>
+          <div class="summary-sub" id="summarySub">9:00 AM – 10:00 PM</div>
+        </div>
+        <div class="free-ring-wrap">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle cx="32" cy="32" r="26" fill="none" stroke="var(--ring-track)" stroke-width="6"></circle>
+            <circle id="freeRingArc" cx="32" cy="32" r="26" fill="none" stroke="#34d399" stroke-width="6" stroke-linecap="round"
+                    stroke-dasharray="163.36" stroke-dashoffset="0"></circle>
+          </svg>
+          <div class="ring-center">
+            <div class="free-ring-pct" id="freeRingPct">0%</div>
+            <div class="free-ring-lbl">FREE</div>
+          </div>
+        </div>
+      </section>
+
+      <div class="hint-footer">Saves automatically on your device • Add to Home Screen for app-like feel</div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = "mobile_time_focus_widget_v1";
+      const PALETTES = {
+        focus:   { hex: "#f97316", soft: "#2d1d14", border: "#3f2e24" },
+        code:    { hex: "#22d3ee", soft: "#102830", border: "#1b4450" },
+        design:  { hex: "#f472b6", soft: "#2e1624", border: "#4a2239" },
+        study:   { hex: "#c084fc", soft: "#241933", border: "#3b2854" },
+        call:    { hex: "#fbbf24", soft: "#2e2410", border: "#4a3919" },
+        workout: { hex: "#fb7185", soft: "#2e161d", border: "#4a222d" },
+        media:   { hex: "#34d399", soft: "#102b22", border: "#1b4638" },
+        free:    { hex: "#34d399", soft: "#102b22", border: "#283042" }
+      };
+
+      const TASK_CIRC = 2 * Math.PI * 46;
+      const FREE_CIRC = 2 * Math.PI * 26;
+
+      function createDefaultState() {
+        return {
+          use24h: false,
+          opacity: 95,
+          soundOn: true,
+          collapsed: false,
+          timeSelectorOpen: false,
+          customizeOpen: false,
+          dayStart: "09:00",
+          dayEnd: "22:00",
+          defaultDurationMin: 25,
+          completedCount: 0,
+          activeTaskId: "t1",
+          running: false,
+          lastTickMs: null,
+          busyBlocks: [],
+          tasks: [
+            Object.assign({ id: "t1", title: "Plan today's priorities", durationMin: 25, elapsedSec: 0 }, defaultTaskTimes(25))
+          ]
+        };
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return createDefaultState();
+          const parsed = JSON.parse(raw);
+          const def = createDefaultState();
+          const merged = Object.assign({}, def, parsed);
+          if (!Array.isArray(merged.tasks)) merged.tasks = def.tasks;
+          merged.tasks.forEach(ensureTaskClock);
+          if (!Array.isArray(merged.busyBlocks)) merged.busyBlocks = [];
+          merged.opacity = Math.max(55, Math.min(100, Number(merged.opacity) || 95));
+          merged.defaultDurationMin = Math.max(1, Math.min(480, Number(merged.defaultDurationMin) || 25));
+          merged.completedCount = Math.max(0, Number(merged.completedCount) || 0);
+          // Reconcile elapsed time if timer was running before closing
+          if (merged.running && merged.lastTickMs) {
+            const active = merged.tasks.find(t => t.id === merged.activeTaskId);
+            if (active) {
+              const deltaSec = Math.max(0, (Date.now() - merged.lastTickMs) / 1000);
+              active.elapsedSec = Math.min(active.durationMin * 60, (active.elapsedSec || 0) + deltaSec);
+            }
+            merged.lastTickMs = Date.now();
+          }
+          return merged;
+        } catch (e) {
+          return createDefaultState();
+        }
+      }
+
+      let state = loadState();
+      let toastTimerId = null;
+      let lastSecondShown = -1;
+      let resetConfirmArm = false;
+      let audioCtx = null;
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          // Ignore storage quota / sandbox restrictions
+        }
+      }
+
+      function detectContextKey(text) {
+        const t = (text || "").toLowerCase();
+        if (/(code|vscode|github|git|terminal|dev|debug|script|api|python|js|react|html|css|build|server|worker)/.test(t)) return "code";
+        if (/(figma|design|canva|photoshop|illustrator|after effects|premiere|ui|ux|draw|sketch|art|edit|video|blender|photo)/.test(t)) return "design";
+        if (/(study|read|notion|docs|exam|class|learn|book|notes|homework|lecture|research|course|pdf)/.test(t)) return "study";
+        if (/(call|zoom|meet|teams|slack|mail|email|chat|discord|telegram|sync|meeting|standup|client)/.test(t)) return "call";
+        if (/(gym|workout|run|walk|yoga|train|exercise|cardio|stretch|sport|swim)/.test(t)) return "workout";
+        if (/(spotify|music|youtube|netflix|game|gaming|chill|break|rest|lunch|dinner|coffee|movie|chrome|edge|firefox)/.test(t)) return "media";
+        if (/(plan|write|draft|blog|focus|work|task|priorit|deep|review)/.test(t)) return "focus";
+        return "free";
+      }
+
+      function toMinutes(hhmm) {
+        const parts = String(hhmm || "00:00").split(":");
+        const h = Math.max(0, Math.min(23, parseInt(parts[0], 10) || 0));
+        const m = Math.max(0, Math.min(59, parseInt(parts[1], 10) || 0));
+        return h * 60 + m;
+      }
+
+      function minutesToHhmm(totalMin) {
+        const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMin)));
+        return String(Math.floor(clamped / 60)).padStart(2, "0") + ":" + String(clamped % 60).padStart(2, "0");
+      }
+
+      function defaultTaskTimes(durationMin) {
+        const now = new Date();
+        const startMin = Math.min(23 * 60 + 30, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 5) * 5);
+        const endMin = Math.min(23 * 60 + 59, startMin + Math.max(5, durationMin || 25));
+        return { start: minutesToHhmm(startMin), end: minutesToHhmm(endMin) };
+      }
+
+      function ensureTaskClock(task) {
+        if (!task) return null;
+        if (!task.start || !task.end || toMinutes(task.end) <= toMinutes(task.start)) {
+          const d = defaultTaskTimes(task.durationMin || 25);
+          task.start = d.start;
+          task.end = d.end;
+        }
+        task.durationMin = Math.max(1, toMinutes(task.end) - toMinutes(task.start));
+        return task;
+      }
+
+      function hhmmTo12h(hhmm) {
+        const mins = toMinutes(hhmm);
+        const h24 = Math.floor(mins / 60);
+        const m = mins % 60;
+        const ampm = h24 >= 12 ? "PM" : "AM";
+        const h12 = h24 % 12 || 12;
+        return { h12, m, ampm };
+      }
+
+      function h12ToHhmm(h12, m, ampm) {
+        let h = (Math.max(1, Math.min(12, parseInt(h12, 10) || 12))) % 12;
+        if (ampm === "PM") h += 12;
+        const mm = Math.max(0, Math.min(59, parseInt(m, 10) || 0));
+        return String(h).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+      }
+
+      function formatClockMin(totalMin, use24h) {
+        const safe = ((Math.floor(totalMin) % 1440) + 1440) % 1440;
+        const h24 = Math.floor(safe / 60);
+        const m = safe % 60;
+        if (use24h) return String(h24).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+        const suffix = h24 >= 12 ? "PM" : "AM";
+        const h12 = h24 % 12 || 12;
+        return h12 + ":" + String(m).padStart(2, "0") + " " + suffix;
+      }
+
+      function formatDuration(mins) {
+        const safe = Math.max(0, Math.round(mins));
+        const h = Math.floor(safe / 60);
+        const m = safe % 60;
+        if (h === 0) return m + "m";
+        if (m === 0) return h + "h";
+        return h + "h " + m + "m";
+      }
+
+      function formatMmSs(totalSec) {
+        const s = Math.max(0, Math.floor(totalSec));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const sec = s % 60;
+        if (h > 0) return h + ":" + String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+        return String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+      }
+
+      function mergeIntervals(blocks) {
+        const parsed = [];
+        for (const b of blocks) {
+          const s = toMinutes(b.start);
+          const e = toMinutes(b.end);
+          if (e > s) parsed.push({ start: s, end: e, title: b.title || "Busy" });
+        }
+        parsed.sort((a, b) => a.start - b.start);
+        if (!parsed.length) return [];
+        const merged = [parsed[0]];
+        for (let i = 1; i < parsed.length; i++) {
+          const iv = parsed[i];
+          const prev = merged[merged.length - 1];
+          if (iv.start <= prev.end) {
+            prev.end = Math.max(prev.end, iv.end);
+            if (!prev.title.includes(iv.title)) prev.title += " / " + iv.title;
+          } else {
+            merged.push(iv);
+          }
+        }
+        return merged;
+      }
+
+      function getActiveTask() {
+        if (!state.tasks.length) return null;
+        let found = state.tasks.find(t => t.id === state.activeTaskId);
+        if (!found) {
+          found = state.tasks[0];
+          state.activeTaskId = found.id;
+        }
+        return found;
+      }
+
+      function getScheduleStats() {
+        const now = new Date();
+        const nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+        const startMin = toMinutes(state.dayStart);
+        let endMin = toMinutes(state.dayEnd);
+        if (endMin <= startMin) endMin = Math.min(23 * 60 + 59, startMin + 60);
+
+        const totalDayMin = Math.max(1, endMin - startMin);
+        const effNow = Math.max(startMin, Math.min(endMin, nowMin));
+        const mergedBusy = mergeIntervals(state.busyBlocks);
+
+        // Busy time left from now until end of day
+        let busyLeftMin = 0;
+        let activeBusy = null;
+        let nextBusy = null;
+        for (const iv of mergedBusy) {
+          if (iv.start <= nowMin && nowMin < iv.end) activeBusy = iv;
+          else if (iv.start > nowMin && !nextBusy) nextBusy = iv;
+
+          const s = Math.max(iv.start, effNow);
+          const e = Math.min(iv.end, endMin);
+          if (e > s) busyLeftMin += (e - s);
+        }
+
+        const dayLeftMin = Math.max(0, endMin - effNow);
+        const rawAvailMin = Math.max(0, dayLeftMin - busyLeftMin);
+        const taskRemMin = state.tasks.reduce((sum, t) => {
+          const remSec = Math.max(0, (t.durationMin * 60) - (t.elapsedSec || 0));
+          return sum + remSec / 60;
+        }, 0);
+
+        const netFreeMin = rawAvailMin - taskRemMin;
+        const overbooked = netFreeMin < -0.5;
+        const freePct = totalDayMin > 0 ? Math.max(0, Math.min(100, Math.round((Math.max(0, netFreeMin) / totalDayMin) * 100))) : 0;
+
+        return {
+          now, nowMin, startMin, endMin, totalDayMin,
+          dayLeftMin, busyLeftMin, rawAvailMin, taskRemMin, netFreeMin,
+          overbooked, freePct, activeBusy, nextBusy
+        };
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById("toastMsg");
+        el.textContent = msg;
+        el.classList.add("visible");
+        clearTimeout(toastTimerId);
+        toastTimerId = setTimeout(() => el.classList.remove("visible"), 3200);
+      }
+
+      function playChime() {
+        if (!state.soundOn) return;
+        try {
+          if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!audioCtx) audioCtx = new AC();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          const now = audioCtx.currentTime;
+          [523.25, 659.25, 783.99].forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+            gain.gain.setValueAtTime(0.001, now + idx * 0.09);
+            gain.gain.exponentialRampToValueAtTime(0.11, now + idx * 0.09 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.09 + 0.42);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + idx * 0.09);
+            osc.stop(now + idx * 0.09 + 0.45);
+          });
+        } catch (e) {
+          // Ignore audio errors
+        }
+      }
+
+      // Reusable 12-hour picker builder
+      function createTimePicker12h(container, initialHhmm, onChange) {
+        const init = hhmmTo12h(initialHhmm);
+        let currentAmpm = init.ampm;
+
+        const selH = document.createElement("select");
+        selH.className = "tp-select";
+        selH.setAttribute("aria-label", "Hour");
+        for (let h = 1; h <= 12; h++) {
+          const opt = document.createElement("option");
+          opt.value = String(h);
+          opt.textContent = String(h);
+          if (h === init.h12) opt.selected = true;
+          selH.appendChild(opt);
+        }
+
+        const colon = document.createElement("span");
+        colon.className = "tp-colon";
+        colon.textContent = ":";
+
+        const selM = document.createElement("select");
+        selM.className = "tp-select";
+        selM.setAttribute("aria-label", "Minute");
+        const roundedM = Math.round(init.m / 5) * 5 % 60;
+        const mValues = new Set();
+        for (let m = 0; m < 60; m += 5) mValues.add(m);
+        mValues.add(init.m);
+        Array.from(mValues).sort((a, b) => a - b).forEach(m => {
+          const opt = document.createElement("option");
+          opt.value = String(m);
+          opt.textContent = String(m).padStart(2, "0");
+          if (m === init.m || (m === roundedM && !mValues.has(init.m))) opt.selected = true;
+          selM.appendChild(opt);
+        });
+
+        const btnAmpm = document.createElement("button");
+        btnAmpm.type = "button";
+        btnAmpm.className = "tp-ampm";
+        btnAmpm.textContent = currentAmpm;
+
+        function getHhmm() {
+          return h12ToHhmm(selH.value, selM.value, currentAmpm);
+        }
+
+        function setHhmm(hhmm) {
+          const v = hhmmTo12h(hhmm);
+          selH.value = String(v.h12);
+          if (!Array.from(selM.options).some(o => Number(o.value) === v.m)) {
+            const opt = document.createElement("option");
+            opt.value = String(v.m);
+            opt.textContent = String(v.m).padStart(2, "0");
+            selM.appendChild(opt);
+          }
+          selM.value = String(v.m);
+          currentAmpm = v.ampm;
+          btnAmpm.textContent = currentAmpm;
+        }
+
+        const emit = () => { if (onChange) onChange(getHhmm()); };
+        selH.addEventListener("change", emit);
+        selM.addEventListener("change", emit);
+        btnAmpm.addEventListener("click", () => {
+          currentAmpm = currentAmpm === "AM" ? "PM" : "AM";
+          btnAmpm.textContent = currentAmpm;
+          emit();
+        });
+
+        container.innerHTML = "";
+        container.appendChild(selH);
+        container.appendChild(colon);
+        container.appendChild(selM);
+        container.appendChild(btnAmpm);
+
+        return { getHhmm, setHhmm };
+      }
+
+      const dayStartTP = createTimePicker12h(
+        document.getElementById("dayStartPicker"),
+        state.dayStart,
+        (val) => { state.dayStart = val; saveState(); render(); }
+      );
+      const dayEndTP = createTimePicker12h(
+        document.getElementById("dayEndPicker"),
+        state.dayEnd,
+        (val) => { state.dayEnd = val; saveState(); render(); }
+      );
+      const busyStartTP = createTimePicker12h(document.getElementById("busyStartPicker"), "14:00", null);
+      const busyEndTP = createTimePicker12h(document.getElementById("busyEndPicker"), "15:00", null);
+
+      const initActive = getActiveTask();
+      const initTimes = initActive ? ensureTaskClock(initActive) : defaultTaskTimes(60);
+      let pendingStart = initTimes.start;
+      let pendingEnd = initTimes.end;
+
+      const taskStartTP = createTimePicker12h(
+        document.getElementById("taskStartPicker"),
+        initTimes.start,
+        (val) => {
+          const active = getActiveTask();
+          const sMin = toMinutes(val);
+          if (!active) {
+            const prevDur = Math.max(5, toMinutes(pendingEnd) - toMinutes(pendingStart));
+            pendingStart = val;
+            let eMin = toMinutes(pendingEnd);
+            if (eMin <= sMin) {
+              eMin = Math.min(23 * 60 + 59, sMin + prevDur);
+              pendingEnd = minutesToHhmm(eMin);
+              taskEndTP.setHhmm(pendingEnd);
+            }
+            state.defaultDurationMin = Math.max(1, eMin - sMin);
+            render();
+            return;
+          }
+          ensureTaskClock(active);
+          const prevDur = Math.max(5, active.durationMin || 60);
+          active.start = val;
+          let eMin = toMinutes(active.end);
+          if (eMin <= sMin) {
+            eMin = Math.min(23 * 60 + 59, sMin + prevDur);
+            active.end = minutesToHhmm(eMin);
+            taskEndTP.setHhmm(active.end);
+          }
+          active.durationMin = Math.max(1, eMin - sMin);
+          state.defaultDurationMin = active.durationMin;
+          pendingStart = active.start;
+          pendingEnd = active.end;
+          if ((active.elapsedSec || 0) > active.durationMin * 60) {
+            active.elapsedSec = active.durationMin * 60;
+          }
+          saveState();
+          render();
+        }
+      );
+
+      const taskEndTP = createTimePicker12h(
+        document.getElementById("taskEndPicker"),
+        initTimes.end,
+        (val) => {
+          const active = getActiveTask();
+          const eMin = toMinutes(val);
+          if (!active) {
+            const sMin = toMinutes(pendingStart);
+            if (eMin <= sMin) {
+              showToast("End time must be after start time.");
+              taskEndTP.setHhmm(pendingEnd);
+              return;
+            }
+            pendingEnd = val;
+            state.defaultDurationMin = Math.max(1, eMin - sMin);
+            render();
+            return;
+          }
+          ensureTaskClock(active);
+          const sMin = toMinutes(active.start);
+          if (eMin <= sMin) {
+            showToast("End time must be after start time.");
+            taskEndTP.setHhmm(active.end);
+            return;
+          }
+          active.end = val;
+          active.durationMin = Math.max(1, eMin - sMin);
+          state.defaultDurationMin = active.durationMin;
+          pendingStart = active.start;
+          pendingEnd = active.end;
+          if ((active.elapsedSec || 0) > active.durationMin * 60) {
+            active.elapsedSec = active.durationMin * 60;
+          }
+          saveState();
+          render();
+        }
+      );
+
+      function renderQueue() {
+        const queueEl = document.getElementById("queueList");
+        if (!state.tasks.length) {
+          queueEl.innerHTML = "";
+          return;
+        }
+        queueEl.innerHTML = state.tasks.map(t => {
+          const isAct = t.id === state.activeTaskId;
+          const pal = PALETTES[detectContextKey(t.title)];
+          const remSec = Math.max(0, t.durationMin * 60 - (t.elapsedSec || 0));
+          const durText = formatDuration(Math.ceil(remSec / 60));
+          return `
+            <div class="queue-item ${isAct ? "active" : ""}" data-id="${t.id}">
+              <span class="queue-dot" style="background:${pal.hex};"></span>
+              <span class="queue-name">${escapeHtml(t.title)}</span>
+              <span class="queue-dur">${durText}</span>
+              <button type="button" class="queue-del" data-del="${t.id}" aria-label="Remove task">×</button>
+            </div>
+          `;
+        }).join("");
+
+        queueEl.querySelectorAll(".queue-item").forEach(row => {
+          row.addEventListener("click", (e) => {
+            if (e.target.closest(".queue-del")) return;
+            const id = row.getAttribute("data-id");
+            if (id && id !== state.activeTaskId) {
+              state.activeTaskId = id;
+              state.running = false;
+              state.lastTickMs = null;
+              saveState();
+              render();
+            }
+          });
+        });
+
+        queueEl.querySelectorAll(".queue-del").forEach(btn => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const id = btn.getAttribute("data-del");
+            state.tasks = state.tasks.filter(t => t.id !== id);
+            if (state.activeTaskId === id) {
+              state.activeTaskId = state.tasks[0] ? state.tasks[0].id : null;
+              state.running = false;
+              state.lastTickMs = null;
+            }
+            saveState();
+            render();
+          });
+        });
+      }
+
+      function renderBusyBlocks() {
+        const listEl = document.getElementById("busyList");
+        if (!state.busyBlocks.length) {
+          listEl.innerHTML = "";
+          return;
+        }
+        listEl.innerHTML = state.busyBlocks.map(b => `
+          <div class="busy-item">
+            <div>
+              <div style="font-weight:600;">${escapeHtml(b.title || "Busy")}</div>
+              <div class="busy-item-meta">${formatClockMin(toMinutes(b.start), state.use24h)} – ${formatClockMin(toMinutes(b.end), state.use24h)}</div>
+            </div>
+            <button type="button" class="queue-del" data-busy-del="${b.id}" aria-label="Remove busy block">×</button>
+          </div>
+        `).join("");
+
+        listEl.querySelectorAll("[data-busy-del]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-busy-del");
+            state.busyBlocks = state.busyBlocks.filter(x => x.id !== id);
+            saveState();
+            render();
+          });
+        });
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, ch => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        }[ch]));
+      }
+
+      function render() {
+        const stats = getScheduleStats();
+        const active = getActiveTask();
+        const pal = PALETTES[detectContextKey(active ? active.title : "")];
+
+        // Theme variables
+        const root = document.documentElement;
+        root.style.setProperty("--accent", pal.hex);
+        root.style.setProperty("--accent-soft", pal.soft);
+        root.style.setProperty("--accent-border", pal.border);
+        root.style.setProperty("--widget-opacity", (state.opacity / 100).toFixed(2));
+
+        // Top bar
+        document.getElementById("topTaskName").textContent = active ? active.title : "No active task";
+        document.getElementById("formatToggleBtn").textContent = state.use24h ? "24H" : "12H";
+        document.getElementById("soundToggleBtn").textContent = state.soundOn ? "🔔" : "🔕";
+
+        // Hero: hours left in today's active day
+        const heroEyebrow = document.getElementById("heroEyebrow");
+        const heroFree = document.getElementById("heroFreeTime");
+        const heroSub = document.getElementById("heroSub");
+
+        heroEyebrow.textContent = "HOURS LEFT TODAY";
+        heroFree.textContent = formatDuration(stats.dayLeftMin);
+        heroFree.classList.remove("overbooked");
+        if (stats.dayLeftMin <= 0) {
+          heroSub.textContent = "Day ended at " + formatClockMin(stats.endMin, state.use24h);
+        } else if (stats.nowMin < stats.startMin) {
+          heroSub.textContent = "Starts at " + formatClockMin(stats.startMin, state.use24h) + " • Ends " + formatClockMin(stats.endMin, state.use24h);
+        } else {
+          const extras = [];
+          if (stats.taskRemMin > 0) extras.push(formatDuration(stats.taskRemMin) + " tasks");
+          if (stats.busyLeftMin > 0) extras.push(formatDuration(stats.busyLeftMin) + " busy");
+          heroSub.textContent = "Until " + formatClockMin(stats.endMin, state.use24h) + (extras.length ? " • " + extras.join(" · ") : "");
+        }
+
+        // Countdown circle
+        const pendingDur = Math.max(1, toMinutes(pendingEnd) - toMinutes(pendingStart));
+        const goalSec = active ? active.durationMin * 60 : pendingDur * 60;
+        const elapsedSec = active ? Math.min(goalSec, active.elapsedSec || 0) : 0;
+        const remSec = Math.max(0, goalSec - elapsedSec);
+        const remPct = goalSec > 0 ? Math.max(0, Math.min(100, (remSec / goalSec) * 100)) : 100;
+        const arcOffset = TASK_CIRC * (1 - remPct / 100);
+        document.getElementById("taskRingArc").setAttribute("stroke-dashoffset", arcOffset.toFixed(2));
+        document.getElementById("ringPct").textContent = Math.round(remPct) + "%";
+        document.getElementById("ringMmss").textContent = formatMmSs(remSec);
+
+        // Live clock & date
+        const now = stats.now;
+        const hh = now.getHours();
+        const mm = String(now.getMinutes()).padStart(2, "0");
+        const ss = String(now.getSeconds()).padStart(2, "0");
+        const clockStr = state.use24h
+          ? String(hh).padStart(2, "0") + ":" + mm + ":" + ss
+          : (hh % 12 || 12) + ":" + mm + ":" + ss + " " + (hh >= 12 ? "PM" : "AM");
+        document.getElementById("liveClock").textContent = clockStr;
+        const dateStr = now.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+        document.getElementById("liveDate").textContent = "• " + dateStr;
+
+        // Collapse state
+        const body = document.getElementById("widgetBody");
+        const collapseBtn = document.getElementById("collapseBtn");
+        body.classList.toggle("hidden", state.collapsed);
+        collapseBtn.textContent = state.collapsed ? "⌄" : "⌃";
+        collapseBtn.setAttribute("aria-expanded", String(!state.collapsed));
+
+        // Ongoing task card
+        document.getElementById("doneBadge").textContent = state.completedCount + " done";
+        document.getElementById("elapsedReadout").textContent = formatMmSs(elapsedSec);
+        const titleEl = document.getElementById("activeTaskTitle");
+        if (active) {
+          titleEl.textContent = active.title;
+          titleEl.classList.remove("empty");
+        } else {
+          titleEl.textContent = "All clear — add a task below";
+          titleEl.classList.add("empty");
+        }
+        document.getElementById("playPauseBtn").textContent = state.running ? "⏸" : "▶";
+
+        if (active) ensureTaskClock(active);
+        const displayStart = active ? active.start : pendingStart;
+        const displayEnd = active ? active.end : pendingEnd;
+        const activeDur = active ? active.durationMin : Math.max(1, toMinutes(pendingEnd) - toMinutes(pendingStart));
+        const donePct = goalSec > 0 ? Math.min(100, Math.round((elapsedSec / goalSec) * 100)) : 0;
+        const rangeLabel = formatClockMin(toMinutes(displayStart), state.use24h) + " – " + formatClockMin(toMinutes(displayEnd), state.use24h);
+        document.getElementById("timeSelectorToggle").textContent = "🕒 " + rangeLabel + " " + (state.timeSelectorOpen ? "⌃" : "⌄");
+        document.getElementById("progressText").textContent = active
+          ? donePct + "% of " + formatDuration(activeDur) + " goal"
+          : "Next task: " + formatDuration(activeDur);
+        document.getElementById("progressFill").style.width = (active ? donePct : 0) + "%";
+
+        // Conventional 12H AM/PM Task Clock panel
+        document.getElementById("timeSelectorBar").classList.toggle("open", state.timeSelectorOpen);
+        const startBox = document.getElementById("taskStartPicker");
+        const endBox = document.getElementById("taskEndPicker");
+        if (!startBox.contains(document.activeElement) && taskStartTP.getHhmm() !== displayStart) {
+          taskStartTP.setHhmm(displayStart);
+        }
+        if (!endBox.contains(document.activeElement) && taskEndTP.getHhmm() !== displayEnd) {
+          taskEndTP.setHhmm(displayEnd);
+        }
+        document.getElementById("taskClockSummary").textContent =
+          formatClockMin(toMinutes(displayStart), false) + " → " +
+          formatClockMin(toMinutes(displayEnd), false) + "  •  " +
+          formatDuration(activeDur) + (active ? "" : " (ready for new task)");
+
+        // Customize panel
+        document.getElementById("customizePanel").classList.toggle("open", state.customizeOpen);
+        document.getElementById("opacitySlider").value = state.opacity;
+        document.getElementById("opacityVal").textContent = state.opacity + "%";
+
+        // Summary bottom card
+        document.getElementById("summaryMain").textContent = stats.overbooked
+          ? "Overbooked by " + formatDuration(Math.abs(stats.netFreeMin))
+          : formatDuration(stats.netFreeMin) + " free of " + formatDuration(stats.totalDayMin);
+        document.getElementById("summarySub").textContent =
+          formatClockMin(stats.startMin, state.use24h) + " – " + formatClockMin(stats.endMin, state.use24h) +
+          (stats.busyLeftMin > 0 ? " • " + formatDuration(stats.busyLeftMin) + " busy" : "");
+
+        const freeArc = document.getElementById("freeRingArc");
+        const freeOffset = FREE_CIRC * (1 - stats.freePct / 100);
+        freeArc.setAttribute("stroke-dashoffset", freeOffset.toFixed(2));
+        freeArc.setAttribute("stroke", stats.overbooked ? "#ff3b00" : (stats.freePct < 20 ? "#fbbf24" : "#34d399"));
+        document.getElementById("freeRingPct").textContent = stats.freePct + "%";
+
+        // Lists
+        renderQueue();
+        renderBusyBlocks();
+      }
+
+
+
+      function triggerPlayPause() {
+        const active = getActiveTask();
+        if (!active) {
+          showToast("Add a task first to start the timer.");
+          return;
+        }
+        if (state.running) {
+          state.running = false;
+          state.lastTickMs = null;
+        } else {
+          if ((active.elapsedSec || 0) >= active.durationMin * 60) {
+            active.elapsedSec = 0;
+          }
+          state.running = true;
+          state.lastTickMs = Date.now();
+        }
+        saveState();
+        render();
+      }
+
+      // Wire events
+      document.getElementById("formatToggleBtn").addEventListener("click", () => {
+        state.use24h = !state.use24h;
+        saveState();
+        render();
+      });
+
+      document.getElementById("customizeBtn").addEventListener("click", () => {
+        state.customizeOpen = !state.customizeOpen;
+        if (state.customizeOpen && state.collapsed) state.collapsed = false;
+        saveState();
+        render();
+      });
+
+      document.getElementById("soundToggleBtn").addEventListener("click", () => {
+        state.soundOn = !state.soundOn;
+        saveState();
+        render();
+      });
+
+      document.getElementById("collapseBtn").addEventListener("click", () => {
+        state.collapsed = !state.collapsed;
+        saveState();
+        render();
+      });
+
+      document.getElementById("topTaskPill").addEventListener("click", () => {
+        if (state.collapsed) {
+          state.collapsed = false;
+          saveState();
+          render();
+        }
+      });
+
+      document.getElementById("countdownWrap").addEventListener("click", triggerPlayPause);
+      document.getElementById("playPauseBtn").addEventListener("click", triggerPlayPause);
+
+      document.getElementById("completeBtn").addEventListener("click", () => {
+        const active = getActiveTask();
+        if (!active) return;
+        state.tasks = state.tasks.filter(t => t.id !== active.id);
+        state.completedCount += 1;
+        state.activeTaskId = state.tasks[0] ? state.tasks[0].id : null;
+        state.running = false;
+        state.lastTickMs = null;
+        playChime();
+        saveState();
+        render();
+      });
+
+      document.getElementById("resetTimerBtn").addEventListener("click", () => {
+        const active = getActiveTask();
+        if (!active) return;
+        active.elapsedSec = 0;
+        state.running = false;
+        state.lastTickMs = null;
+        saveState();
+        render();
+      });
+
+      document.getElementById("timeSelectorToggle").addEventListener("click", () => {
+        state.timeSelectorOpen = !state.timeSelectorOpen;
+        saveState();
+        render();
+      });
+
+
+
+      document.getElementById("quickAddForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const inp = document.getElementById("quickAddInput");
+        const title = inp.value.trim();
+        if (!title) return;
+
+        let startMin, endMin;
+        if (!state.tasks.length) {
+          startMin = toMinutes(taskStartTP.getHhmm());
+          endMin = toMinutes(taskEndTP.getHhmm());
+          if (endMin <= startMin) {
+            showToast("Pick an end time after start time first.");
+            return;
+          }
+          pendingStart = minutesToHhmm(startMin);
+          pendingEnd = minutesToHhmm(endMin);
+        } else {
+          const lastTask = ensureTaskClock(state.tasks[state.tasks.length - 1]);
+          startMin = Math.min(23 * 60 + 30, toMinutes(lastTask.end));
+          const span = Math.max(5, toMinutes(taskEndTP.getHhmm()) - toMinutes(taskStartTP.getHhmm()));
+          endMin = Math.min(23 * 60 + 59, startMin + span);
+        }
+        const newTask = {
+          id: "t" + Date.now() + Math.floor(Math.random() * 100),
+          title,
+          start: minutesToHhmm(startMin),
+          end: minutesToHhmm(endMin),
+          durationMin: Math.max(1, endMin - startMin),
+          elapsedSec: 0
+        };
+        state.defaultDurationMin = newTask.durationMin;
+        state.tasks.push(newTask);
+        if (!state.activeTaskId) state.activeTaskId = newTask.id;
+        inp.value = "";
+        saveState();
+        render();
+      });
+
+      document.getElementById("addBusyBtn").addEventListener("click", () => {
+        const titleInp = document.getElementById("busyTitleInput");
+        const start = busyStartTP.getHhmm();
+        const end = busyEndTP.getHhmm();
+        if (toMinutes(end) <= toMinutes(start)) {
+          showToast("Busy block end time must be after start time.");
+          return;
+        }
+        state.busyBlocks.push({
+          id: "b" + Date.now(),
+          title: titleInp.value.trim() || "Busy",
+          start,
+          end
+        });
+        titleInp.value = "";
+        saveState();
+        render();
+      });
+
+      document.getElementById("opacitySlider").addEventListener("input", (e) => {
+        state.opacity = Number(e.target.value);
+        document.documentElement.style.setProperty("--widget-opacity", (state.opacity / 100).toFixed(2));
+        document.getElementById("opacityVal").textContent = state.opacity + "%";
+        saveState();
+      });
+
+      document.getElementById("resetAllBtn").addEventListener("click", (e) => {
+        const btn = e.currentTarget;
+        if (!resetConfirmArm) {
+          resetConfirmArm = true;
+          btn.classList.add("confirm");
+          btn.textContent = "Tap again to confirm reset";
+          setTimeout(() => {
+            resetConfirmArm = false;
+            btn.classList.remove("confirm");
+            btn.textContent = "Reset Tasks & Defaults";
+          }, 3500);
+          return;
+        }
+        resetConfirmArm = false;
+        btn.classList.remove("confirm");
+        btn.textContent = "Reset Tasks & Defaults";
+        state = createDefaultState();
+        dayStartTP.setHhmm(state.dayStart);
+        dayEndTP.setHhmm(state.dayEnd);
+        saveState();
+        render();
+      });
+
+      // Main 1-second ticker loop
+      setInterval(() => {
+        const active = getActiveTask();
+        if (state.running && active) {
+          const nowMs = Date.now();
+          const dt = state.lastTickMs ? Math.max(0, (nowMs - state.lastTickMs) / 1000) : 1;
+          state.lastTickMs = nowMs;
+          active.elapsedSec = (active.elapsedSec || 0) + dt;
+
+          const secInt = Math.floor(active.elapsedSec);
+          if (secInt !== lastSecondShown) {
+            lastSecondShown = secInt;
+            const wrap = document.getElementById("countdownWrap");
+            wrap.classList.remove("wiggle");
+            void wrap.offsetWidth;
+            wrap.classList.add("wiggle");
+          }
+
+          if (active.elapsedSec >= active.durationMin * 60) {
+            active.elapsedSec = active.durationMin * 60;
+            state.running = false;
+            state.lastTickMs = null;
+            playChime();
+            showToast("⏱ Timer finished for \"" + active.title + "\"!");
+          }
+          saveState();
+        }
+        render();
+      }, 1000);
+
+      // Initial render
+      render();
+    })();
+  </script>
+</body>
+</html>
