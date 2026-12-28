@@ -467,12 +467,35 @@
       display: flex;
     }
 
+    .clock-footer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 2px;
+    }
+
     .clock-duration-note {
       font-size: 12px;
       font-weight: 700;
       color: var(--orange);
-      text-align: center;
-      padding-top: 2px;
+      text-align: left;
+      flex: 1;
+      min-width: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .queue-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .queue-time-range {
+      font-size: 11px;
+      color: var(--text-muted);
       font-variant-numeric: tabular-nums;
     }
 
@@ -993,7 +1016,7 @@
           <div class="progress-fill" id="progressFill"></div>
         </div>
 
-        <!-- Collapsible Conventional 12-Hour AM/PM Task Clock -->
+        <!-- Collapsible New Task Clock Picker (never overwrites existing tasks) -->
         <div class="time-selector" id="timeSelectorBar">
           <div class="picker-grid">
             <div class="picker-row">
@@ -1005,7 +1028,10 @@
               <div class="time-picker-12h" id="taskEndPicker"></div>
             </div>
           </div>
-          <div class="clock-duration-note" id="taskClockSummary">Scheduled for 25m</div>
+          <div class="clock-footer-row">
+            <div class="clock-duration-note" id="taskClockSummary">Pick start &amp; end time</div>
+            <button type="button" class="mini-btn orange" id="saveTaskClockBtn">Save</button>
+          </div>
         </div>
 
         <!-- Seamless 1-Line Quick Add -->
@@ -1454,88 +1480,50 @@
       const busyStartTP = createTimePicker12h(document.getElementById("busyStartPicker"), "14:00", null);
       const busyEndTP = createTimePicker12h(document.getElementById("busyEndPicker"), "15:00", null);
 
-      const initActive = getActiveTask();
-      const initTimes = initActive ? ensureTaskClock(initActive) : defaultTaskTimes(60);
-      let pendingStart = initTimes.start;
-      let pendingEnd = initTimes.end;
+      function getRoundedNowHhmm() {
+        const now = new Date();
+        const m = Math.min(23 * 60 + 55, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 5) * 5);
+        return minutesToHhmm(m);
+      }
+
+      // Draft From/To strictly for staging a NEW task (never alters existing saved tasks)
+      let pendingStart = getRoundedNowHhmm();
+      let pendingEnd = pendingStart;
+      let draftTimeReady = false;
 
       const taskStartTP = createTimePicker12h(
         document.getElementById("taskStartPicker"),
-        initTimes.start,
+        pendingStart,
         (val) => {
-          const active = getActiveTask();
-          const sMin = toMinutes(val);
-          if (!active) {
-            const prevDur = Math.max(5, toMinutes(pendingEnd) - toMinutes(pendingStart));
-            pendingStart = val;
-            let eMin = toMinutes(pendingEnd);
-            if (eMin <= sMin) {
-              eMin = Math.min(23 * 60 + 59, sMin + prevDur);
-              pendingEnd = minutesToHhmm(eMin);
-              taskEndTP.setHhmm(pendingEnd);
-            }
-            state.defaultDurationMin = Math.max(1, eMin - sMin);
-            render();
-            return;
+          pendingStart = val;
+          draftTimeReady = true;
+          // If end is before start, keep end equal to start until user picks end
+          if (toMinutes(pendingEnd) < toMinutes(pendingStart)) {
+            pendingEnd = pendingStart;
+            taskEndTP.setHhmm(pendingEnd);
           }
-          ensureTaskClock(active);
-          const prevDur = Math.max(5, active.durationMin || 60);
-          active.start = val;
-          let eMin = toMinutes(active.end);
-          if (eMin <= sMin) {
-            eMin = Math.min(23 * 60 + 59, sMin + prevDur);
-            active.end = minutesToHhmm(eMin);
-            taskEndTP.setHhmm(active.end);
-          }
-          active.durationMin = Math.max(1, eMin - sMin);
-          state.defaultDurationMin = active.durationMin;
-          pendingStart = active.start;
-          pendingEnd = active.end;
-          if ((active.elapsedSec || 0) > active.durationMin * 60) {
-            active.elapsedSec = active.durationMin * 60;
-          }
-          saveState();
           render();
         }
       );
 
       const taskEndTP = createTimePicker12h(
         document.getElementById("taskEndPicker"),
-        initTimes.end,
+        pendingEnd,
         (val) => {
-          const active = getActiveTask();
-          const eMin = toMinutes(val);
-          if (!active) {
-            const sMin = toMinutes(pendingStart);
-            if (eMin <= sMin) {
-              showToast("End time must be after start time.");
-              taskEndTP.setHhmm(pendingEnd);
-              return;
-            }
-            pendingEnd = val;
-            state.defaultDurationMin = Math.max(1, eMin - sMin);
-            render();
-            return;
-          }
-          ensureTaskClock(active);
-          const sMin = toMinutes(active.start);
-          if (eMin <= sMin) {
-            showToast("End time must be after start time.");
-            taskEndTP.setHhmm(active.end);
-            return;
-          }
-          active.end = val;
-          active.durationMin = Math.max(1, eMin - sMin);
-          state.defaultDurationMin = active.durationMin;
-          pendingStart = active.start;
-          pendingEnd = active.end;
-          if ((active.elapsedSec || 0) > active.durationMin * 60) {
-            active.elapsedSec = active.durationMin * 60;
-          }
-          saveState();
+          pendingEnd = val;
+          draftTimeReady = true;
           render();
         }
       );
+
+      function resetDraftClock() {
+        const nextBase = getRoundedNowHhmm();
+        pendingStart = nextBase;
+        pendingEnd = nextBase;
+        draftTimeReady = false;
+        taskStartTP.setHhmm(pendingStart);
+        taskEndTP.setHhmm(pendingEnd);
+      }
 
       function renderQueue() {
         const queueEl = document.getElementById("queueList");
@@ -1551,7 +1539,10 @@
           return `
             <div class="queue-item ${isAct ? "active" : ""}" data-id="${t.id}">
               <span class="queue-dot" style="background:${pal.hex};"></span>
-              <span class="queue-name">${escapeHtml(t.title)}</span>
+              <div class="queue-info">
+                <span class="queue-name">${escapeHtml(t.title)}</span>
+                <span class="queue-time-range">${formatClockMin(toMinutes(t.start), state.use24h)} – ${formatClockMin(toMinutes(t.end), state.use24h)}</span>
+              </div>
               <span class="queue-dur">${durText}</span>
               <button type="button" class="queue-del" data-del="${t.id}" aria-label="Remove task">×</button>
             </div>
@@ -1656,12 +1647,11 @@
           heroSub.textContent = "Until " + formatClockMin(stats.endMin, state.use24h) + (extras.length ? " • " + extras.join(" · ") : "");
         }
 
-        // Countdown circle
-        const pendingDur = Math.max(1, toMinutes(pendingEnd) - toMinutes(pendingStart));
-        const goalSec = active ? active.durationMin * 60 : pendingDur * 60;
+        // Countdown circle (00:00 when no active task)
+        const goalSec = active ? active.durationMin * 60 : 0;
         const elapsedSec = active ? Math.min(goalSec, active.elapsedSec || 0) : 0;
-        const remSec = Math.max(0, goalSec - elapsedSec);
-        const remPct = goalSec > 0 ? Math.max(0, Math.min(100, (remSec / goalSec) * 100)) : 100;
+        const remSec = active ? Math.max(0, goalSec - elapsedSec) : 0;
+        const remPct = (active && goalSec > 0) ? Math.max(0, Math.min(100, (remSec / goalSec) * 100)) : 0;
         const arcOffset = TASK_CIRC * (1 - remPct / 100);
         document.getElementById("taskRingArc").setAttribute("stroke-dashoffset", arcOffset.toFixed(2));
         document.getElementById("ringPct").textContent = Math.round(remPct) + "%";
@@ -1700,31 +1690,31 @@
         document.getElementById("playPauseBtn").textContent = state.running ? "⏸" : "▶";
 
         if (active) ensureTaskClock(active);
-        const displayStart = active ? active.start : pendingStart;
-        const displayEnd = active ? active.end : pendingEnd;
-        const activeDur = active ? active.durationMin : Math.max(1, toMinutes(pendingEnd) - toMinutes(pendingStart));
-        const donePct = goalSec > 0 ? Math.min(100, Math.round((elapsedSec / goalSec) * 100)) : 0;
-        const rangeLabel = formatClockMin(toMinutes(displayStart), state.use24h) + " – " + formatClockMin(toMinutes(displayEnd), state.use24h);
+        const activeDur = active ? active.durationMin : 0;
+        const donePct = (active && goalSec > 0) ? Math.min(100, Math.round((elapsedSec / goalSec) * 100)) : 0;
+        const rangeLabel = active
+          ? formatClockMin(toMinutes(active.start), state.use24h) + " – " + formatClockMin(toMinutes(active.end), state.use24h)
+          : "Set task time";
         document.getElementById("timeSelectorToggle").textContent = "🕒 " + rangeLabel + " " + (state.timeSelectorOpen ? "⌃" : "⌄");
         document.getElementById("progressText").textContent = active
           ? donePct + "% of " + formatDuration(activeDur) + " goal"
-          : "Next task: " + formatDuration(activeDur);
+          : "00:00 ready";
         document.getElementById("progressFill").style.width = (active ? donePct : 0) + "%";
 
-        // Conventional 12H AM/PM Task Clock panel
+        // Conventional 12H AM/PM NEW Task Clock panel (strictly decoupled from existing tasks)
         document.getElementById("timeSelectorBar").classList.toggle("open", state.timeSelectorOpen);
         const startBox = document.getElementById("taskStartPicker");
         const endBox = document.getElementById("taskEndPicker");
-        if (!startBox.contains(document.activeElement) && taskStartTP.getHhmm() !== displayStart) {
-          taskStartTP.setHhmm(displayStart);
+        if (!startBox.contains(document.activeElement) && taskStartTP.getHhmm() !== pendingStart) {
+          taskStartTP.setHhmm(pendingStart);
         }
-        if (!endBox.contains(document.activeElement) && taskEndTP.getHhmm() !== displayEnd) {
-          taskEndTP.setHhmm(displayEnd);
+        if (!endBox.contains(document.activeElement) && taskEndTP.getHhmm() !== pendingEnd) {
+          taskEndTP.setHhmm(pendingEnd);
         }
-        document.getElementById("taskClockSummary").textContent =
-          formatClockMin(toMinutes(displayStart), false) + " → " +
-          formatClockMin(toMinutes(displayEnd), false) + "  •  " +
-          formatDuration(activeDur) + (active ? "" : " (ready for new task)");
+        const draftDur = Math.max(0, toMinutes(pendingEnd) - toMinutes(pendingStart));
+        document.getElementById("taskClockSummary").textContent = draftDur > 0
+          ? "New task: " + formatClockMin(toMinutes(pendingStart), false) + " → " + formatClockMin(toMinutes(pendingEnd), false) + " (" + formatDuration(draftDur) + ")"
+          : "New task: pick From & To times (0m)";
 
         // Customize panel
         document.getElementById("customizePanel").classList.toggle("open", state.customizeOpen);
@@ -1840,28 +1830,31 @@
 
 
 
-      document.getElementById("quickAddForm").addEventListener("submit", (e) => {
-        e.preventDefault();
+      function commitNewTask(fromSaveBtn) {
         const inp = document.getElementById("quickAddInput");
         const title = inp.value.trim();
-        if (!title) return;
+        const startMin = toMinutes(taskStartTP.getHhmm());
+        const endMin = toMinutes(taskEndTP.getHhmm());
 
-        let startMin, endMin;
-        if (!state.tasks.length) {
-          startMin = toMinutes(taskStartTP.getHhmm());
-          endMin = toMinutes(taskEndTP.getHhmm());
-          if (endMin <= startMin) {
-            showToast("Pick an end time after start time first.");
-            return;
+        if (endMin <= startMin) {
+          showToast("Pick an end time after start time.");
+          if (!state.timeSelectorOpen) {
+            state.timeSelectorOpen = true;
+            render();
           }
-          pendingStart = minutesToHhmm(startMin);
-          pendingEnd = minutesToHhmm(endMin);
-        } else {
-          const lastTask = ensureTaskClock(state.tasks[state.tasks.length - 1]);
-          startMin = Math.min(23 * 60 + 30, toMinutes(lastTask.end));
-          const span = Math.max(5, toMinutes(taskEndTP.getHhmm()) - toMinutes(taskStartTP.getHhmm()));
-          endMin = Math.min(23 * 60 + 59, startMin + span);
+          return;
         }
+
+        if (!title) {
+          if (fromSaveBtn) {
+            showToast("Time saved — now type a task name & tap +");
+          } else {
+            showToast("Type a task name first.");
+          }
+          inp.focus();
+          return;
+        }
+
         const newTask = {
           id: "t" + Date.now() + Math.floor(Math.random() * 100),
           title,
@@ -1870,12 +1863,30 @@
           durationMin: Math.max(1, endMin - startMin),
           elapsedSec: 0
         };
-        state.defaultDurationMin = newTask.durationMin;
+
         state.tasks.push(newTask);
-        if (!state.activeTaskId) state.activeTaskId = newTask.id;
+        // Set new task as active only if no task is currently running/selected
+        if (!state.activeTaskId || !state.running) {
+          state.activeTaskId = newTask.id;
+          state.running = false;
+          state.lastTickMs = null;
+        }
+
+        // Reset task input & reset draft clock/timer to 00:00 cleanly so old tasks are never touched
         inp.value = "";
+        resetDraftClock();
         saveState();
         render();
+        showToast('Saved "' + newTask.title + '" (' + formatClockMin(startMin, false) + ' – ' + formatClockMin(endMin, false) + ') • Timer at 00:00');
+      }
+
+      document.getElementById("quickAddForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        commitNewTask(false);
+      });
+
+      document.getElementById("saveTaskClockBtn").addEventListener("click", () => {
+        commitNewTask(true);
       });
 
       document.getElementById("addBusyBtn").addEventListener("click", () => {
