@@ -834,6 +834,7 @@
       flex-shrink: 0;
     }
 
+    .q-edit,
     .q-del {
       width: 30px;
       height: 30px;
@@ -841,12 +842,44 @@
       border: none;
       background: transparent;
       color: var(--text-muted);
-      font-size: 18px;
+      font-size: 16px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
+    }
+
+    .q-del {
+      font-size: 18px;
+    }
+
+    .q-edit:active,
+    .q-del:active {
+      transform: scale(0.92);
+    }
+
+    .queue-item.editing {
+      border-color: var(--orange);
+      box-shadow: 0 0 0 2px var(--orange-soft);
+    }
+
+    .save-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .cancel-edit-btn {
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 14px;
+      border: 1.5px solid var(--border);
+      background: var(--card-elev);
+      color: var(--text-2);
+      font-size: 13.5px;
+      font-weight: 800;
+      cursor: pointer;
     }
 
     /* Toggle row */
@@ -1069,7 +1102,7 @@
     <!-- TAB 2: ITINERARY -->
     <section class="tab-panel" id="panel-itinerary" data-tab="itinerary">
       <form class="clay-card" id="newTaskForm" autocomplete="off">
-        <div class="eyebrow" style="margin-bottom:10px;">SCHEDULE NEW TASK</div>
+        <div class="eyebrow" id="taskFormHeading" style="margin-bottom:10px;">SCHEDULE NEW TASK</div>
         <input type="text" class="field-input" id="newTaskInput" placeholder="What are you doing?" maxlength="60" aria-label="New task name" />
         <div class="date-row">
           <input type="date" class="date-input" id="newTaskDate" aria-label="Task date" />
@@ -1088,7 +1121,10 @@
         </div>
         <div class="save-row">
           <div class="draft-preview" id="draftPreview">Pick From &amp; To (0m)</div>
-          <button type="submit" class="primary-btn" id="saveTaskBtn">Save</button>
+          <div class="save-actions">
+            <button type="button" class="cancel-edit-btn" id="cancelEditBtn" style="display:none;">Cancel</button>
+            <button type="submit" class="primary-btn" id="saveTaskBtn">Save</button>
+          </div>
         </div>
       </form>
 
@@ -1668,7 +1704,8 @@
           const isAct = !isFinished && t.id === state.activeTaskId;
           const rem = Math.max(0, t.durationMin * 60 - (t.elapsedSec || 0));
           const dotColor = isMissed ? "#dc2626" : (isDone ? "#16a34a" : detectColor(t.title));
-          const cls = isMissed ? "missed" : (isDone ? "done" : (isAct ? "active" : ""));
+          const isEditing = editingTaskId === t.id;
+          const cls = [isMissed ? "missed" : (isDone ? "done" : (isAct ? "active" : "")), isEditing ? "editing" : ""].filter(Boolean).join(" ");
           return `
             <div class="queue-item ${cls}" data-id="${t.id}" data-missed="${isFinished ? "1" : "0"}">
               <span class="q-dot" style="background:${dotColor};"></span>
@@ -1677,6 +1714,7 @@
                 <div class="q-time">${formatTaskDateLabel(taskDateKey(t))} • ${formatClockMin(toMinutes(t.start), state.use24h)} – ${formatClockMin(toMinutes(t.end), state.use24h)}</div>
               </div>
               <span class="q-dur">${formatDuration(Math.ceil(rem / 60))}</span>
+              <button type="button" class="q-edit" data-edit="${t.id}" aria-label="Edit task">✎</button>
               <button type="button" class="q-del" data-del="${t.id}" aria-label="Delete task">×</button>
             </div>
           `;
@@ -1684,7 +1722,7 @@
 
         qEl.querySelectorAll(".queue-item").forEach(row => {
           row.addEventListener("click", e => {
-            if (e.target.closest(".q-del")) return;
+            if (e.target.closest(".q-del") || e.target.closest(".q-edit")) return;
             if (row.getAttribute("data-missed") === "1") return;
             const id = row.getAttribute("data-id");
             if (id) {
@@ -1698,11 +1736,20 @@
           });
         });
 
+        qEl.querySelectorAll(".q-edit").forEach(btn => {
+          btn.addEventListener("click", e => {
+            e.stopPropagation();
+            const id = btn.getAttribute("data-edit");
+            if (id) startEditTask(id);
+          });
+        });
+
         qEl.querySelectorAll(".q-del").forEach(btn => {
           btn.addEventListener("click", e => {
             e.stopPropagation();
             const id = btn.getAttribute("data-del");
             state.tasks = state.tasks.filter(t => t.id !== id);
+            if (editingTaskId === id) cancelEditTask();
             if (state.activeTaskId === id) {
               const nextTask = state.tasks.find(t => (t.status !== "missed" && t.status !== "done")); state.activeTaskId = nextTask ? nextTask.id : null;
               state.running = false;
@@ -1891,6 +1938,56 @@
         saveState(); render();
       });
 
+      let editingTaskId = null;
+
+      function cancelEditTask() {
+        editingTaskId = null;
+        const hEl = document.getElementById("taskFormHeading");
+        const sBtn = document.getElementById("saveTaskBtn");
+        const cBtn = document.getElementById("cancelEditBtn");
+        const inp = document.getElementById("newTaskInput");
+        const dEl = document.getElementById("newTaskDate");
+        if (hEl) hEl.textContent = "SCHEDULE NEW TASK";
+        if (sBtn) sBtn.textContent = "Save";
+        if (cBtn) cBtn.style.display = "none";
+        if (inp) inp.value = "";
+        if (dEl) {
+          dEl.value = todayKey();
+          dEl.dispatchEvent(new Event("change"));
+        }
+        resetDraftClock();
+        renderQueue();
+      }
+
+      function startEditTask(id) {
+        const t = state.tasks.find(x => x.id === id);
+        if (!t) return;
+        editingTaskId = t.id;
+        const hEl = document.getElementById("taskFormHeading");
+        const sBtn = document.getElementById("saveTaskBtn");
+        const cBtn = document.getElementById("cancelEditBtn");
+        const inp = document.getElementById("newTaskInput");
+        const dEl = document.getElementById("newTaskDate");
+        if (hEl) hEl.textContent = "EDIT SCHEDULED TASK";
+        if (sBtn) sBtn.textContent = "Update";
+        if (cBtn) cBtn.style.display = "inline-flex";
+        if (inp) inp.value = t.title || "";
+        if (dEl) {
+          dEl.value = taskDateKey(t);
+          dEl.dispatchEvent(new Event("change"));
+        }
+        taskStartTP.setHhmm(t.start);
+        taskEndTP.setHhmm(t.end);
+        if (typeof updateDraftPreview === "function") updateDraftPreview();
+        renderQueue();
+        const formEl = document.getElementById("newTaskForm");
+        if (formEl) formEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (inp) inp.focus();
+      }
+
+      const cancelEditBtnEl = document.getElementById("cancelEditBtn");
+      if (cancelEditBtnEl) cancelEditBtnEl.addEventListener("click", cancelEditTask);
+
       document.getElementById("newTaskForm").addEventListener("submit", e => {
         e.preventDefault();
         const inp = document.getElementById("newTaskInput");
@@ -1907,6 +2004,37 @@
         }
         const dateInputEl = document.getElementById("newTaskDate");
         const chosenDate = (dateInputEl && dateInputEl.value) ? dateInputEl.value : todayKey();
+
+        if (editingTaskId) {
+          const existing = state.tasks.find(x => x.id === editingTaskId);
+          if (existing) {
+            existing.title = title;
+            existing.date = chosenDate;
+            existing.start = minutesToHhmm(sMin);
+            existing.end = minutesToHhmm(eMin);
+            existing.durationMin = Math.max(1, eMin - sMin);
+            existing.elapsedSec = 0;
+            existing.autoStarted = false;
+            delete existing.status;
+
+            if (state.activeTaskId === existing.id) {
+              if (chosenDate !== todayKey()) {
+                const nextToday = state.tasks.find(x => taskDateKey(x) === todayKey() && x.status !== "missed" && x.status !== "done");
+                state.activeTaskId = nextToday ? nextToday.id : null;
+              }
+              state.running = false;
+              state.lastTickMs = null;
+            } else if (chosenDate === todayKey() && !state.activeTaskId) {
+              state.activeTaskId = existing.id;
+            }
+            cancelEditTask();
+            saveState(); render();
+            showToast("Updated: " + title);
+            return;
+          }
+          cancelEditTask();
+        }
+
         const task = {
           id: "t" + Date.now() + Math.floor(Math.random() * 100),
           title,
@@ -1926,8 +2054,7 @@
         inp.value = "";
         resetDraftClock();
         saveState(); render();
-        showToast("Saved: " + task.title + " • Timer at 00:00");
-        checkAutoStart();
+        showToast("Saved: " + title);
       });
 
       document.getElementById("addBusyBtn").addEventListener("click", () => {
