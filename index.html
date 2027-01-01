@@ -600,6 +600,53 @@
       font-weight: 500;
     }
 
+    .date-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .date-input {
+      flex: 1;
+      min-width: 140px;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 13px;
+      border: 1.5px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      outline: none;
+    }
+
+    .date-input:focus {
+      border-color: var(--orange);
+    }
+
+    .date-chip {
+      height: 40px;
+      padding: 0 11px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--card-elev);
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .date-chip.active {
+      background: var(--orange-soft);
+      border-color: var(--orange);
+      color: var(--orange);
+    }
+
     .picker-stack {
       display: flex;
       flex-direction: column;
@@ -1024,6 +1071,11 @@
       <form class="clay-card" id="newTaskForm" autocomplete="off">
         <div class="eyebrow" style="margin-bottom:10px;">SCHEDULE NEW TASK</div>
         <input type="text" class="field-input" id="newTaskInput" placeholder="What are you doing?" maxlength="60" aria-label="New task name" />
+        <div class="date-row">
+          <input type="date" class="date-input" id="newTaskDate" aria-label="Task date" />
+          <button type="button" class="date-chip active" id="dateTodayBtn">Today</button>
+          <button type="button" class="date-chip" id="dateTomorrowBtn">Tomorrow</button>
+        </div>
         <div class="picker-stack">
           <div class="picker-row">
             <span class="picker-lbl">From</span>
@@ -1213,26 +1265,22 @@
           if (!window.AndroidNotify || typeof window.AndroidNotify.syncTasks !== "function") return;
           const nowMs = Date.now();
           const upcoming = [];
-          if (state.autoStart !== false) {
-            const now = new Date();
+          if (state.autoStart !== false && state.autoStartEnabled !== false) {
             const pending = (state.tasks || [])
               .filter(t => t.status !== "missed" && t.status !== "done")
-              .sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
-
-            const atToday = (mins) => new Date(
-              now.getFullYear(), now.getMonth(), now.getDate(),
-              Math.floor(mins / 60), mins % 60, 0, 0
-            ).getTime();
+              .sort((a, b) => taskDateKey(a).localeCompare(taskDateKey(b)) || toMinutes(a.start) - toMinutes(b.start));
 
             for (let i = 0; i < pending.length; i++) {
               const t = pending[i];
+              const dk = taskDateKey(t);
               const sMin = toMinutes(t.start);
               const eMin = toMinutes(t.end);
-              const sMs = atToday(sMin);
-              const eMs = atToday(eMin);
+              const sMs = parseDateKeyMs(dk, sMin);
+              const eMs = parseDateKeyMs(dk, eMin);
               const title = String(t.title || "Scheduled Task");
-              const range = formatClockMin(sMin, state.use24h) + " – " + formatClockMin(eMin, state.use24h);
-              const nextT = pending.find((nt, j) => j > i && toMinutes(nt.start) >= eMin - 1);
+              const dateTag = formatTaskDateLabel(dk);
+              const range = dateTag + " • " + formatClockMin(sMin, state.use24h) + " – " + formatClockMin(eMin, state.use24h);
+              const nextT = pending.find((nt, j) => j > i && taskDateKey(nt) === dk && toMinutes(nt.start) >= eMin - 1);
               const nextNote = nextT
                 ? " • Next: " + String(nextT.title || "Task") + " at " + formatClockMin(toMinutes(nextT.start), state.use24h)
                 : "";
@@ -1302,6 +1350,43 @@
         if (/(gym|run|walk|workout|yoga|sport|swim)/.test(t)) return PALETTES.workout;
         if (/(shop|music|game|chill|lunch|dinner|coffee|movie|break)/.test(t)) return PALETTES.media;
         return PALETTES.focus;
+      }
+
+      function dateKeyFromDate(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return y + "-" + m + "-" + day;
+      }
+
+      function todayKey() {
+        return dateKeyFromDate(new Date());
+      }
+
+      function tomorrowKey() {
+        const d = new Date();
+        d.setDate(d.getDate() + 1);
+        return dateKeyFromDate(d);
+      }
+
+      function taskDateKey(t) {
+        return (t && typeof t.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.date)) ? t.date : todayKey();
+      }
+
+      function parseDateKeyMs(dk, mins) {
+        const parts = String(dk || todayKey()).split("-");
+        const y = parseInt(parts[0], 10);
+        const mo = (parseInt(parts[1], 10) || 1) - 1;
+        const da = parseInt(parts[2], 10) || 1;
+        return new Date(y, mo, da, Math.floor(mins / 60), mins % 60, 0, 0).getTime();
+      }
+
+      function formatTaskDateLabel(dk) {
+        if (dk === todayKey()) return "Today";
+        if (dk === tomorrowKey()) return "Tomorrow";
+        const parts = String(dk).split("-");
+        const dt = new Date(parseInt(parts[0], 10), (parseInt(parts[1], 10) || 1) - 1, parseInt(parts[2], 10) || 1);
+        return dt.toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
       }
 
       function toMinutes(hhmm) {
@@ -1393,7 +1478,8 @@
       }
 
       function getActiveTask() {
-        const pending = state.tasks.filter(t => (t.status !== "missed" && t.status !== "done"));
+        const tk = todayKey();
+        const pending = state.tasks.filter(t => taskDateKey(t) === tk && (t.status !== "missed" && t.status !== "done"));
         if (!pending.length) {
           state.activeTaskId = null;
           return null;
@@ -1419,7 +1505,9 @@
 
         const allScheduled = [];
         for (const b of state.busyBlocks) allScheduled.push({ start: b.start, end: b.end });
+        const tkStats = todayKey();
         for (const t of state.tasks) {
+          if (taskDateKey(t) !== tkStats) continue;
           if (t.status === "missed" || t.status === "done") continue;
           ensureTaskClock(t);
           allScheduled.push({ start: t.start, end: t.end });
@@ -1572,7 +1660,7 @@
           qEl.innerHTML = '<div class="queue-empty">No tasks scheduled yet.<br>Add one above to start your day.</div>';
           return;
         }
-        const sorted = [...state.tasks].sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
+        const sorted = [...state.tasks].sort((a, b) => taskDateKey(a).localeCompare(taskDateKey(b)) || toMinutes(a.start) - toMinutes(b.start));
         qEl.innerHTML = sorted.map(t => {
           const isMissed = t.status === "missed";
           const isDone = t.status === "done";
@@ -1586,7 +1674,7 @@
               <span class="q-dot" style="background:${dotColor};"></span>
               <div class="q-info">
                 <div class="q-title">${escapeHtml(t.title)}</div>
-                <div class="q-time">${formatClockMin(toMinutes(t.start), state.use24h)} – ${formatClockMin(toMinutes(t.end), state.use24h)}</div>
+                <div class="q-time">${formatTaskDateLabel(taskDateKey(t))} • ${formatClockMin(toMinutes(t.start), state.use24h)} – ${formatClockMin(toMinutes(t.end), state.use24h)}</div>
               </div>
               <span class="q-dur">${formatDuration(Math.ceil(rem / 60))}</span>
               <button type="button" class="q-del" data-del="${t.id}" aria-label="Delete task">×</button>
@@ -1744,7 +1832,7 @@
         const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
         for (const t of state.tasks) {
           ensureTaskClock(t);
-          if (t.autoStarted || t.status === "missed" || t.status === "done") continue;
+          if (taskDateKey(t) !== todayKey() || t.autoStarted || t.status === "missed" || t.status === "done") continue;
           const s = toMinutes(t.start) * 60;
           const e = toMinutes(t.end) * 60;
           if (nowSec >= s && nowSec < e) {
@@ -1817,9 +1905,12 @@
           showToast("End time must be after start time.");
           return;
         }
+        const dateInputEl = document.getElementById("newTaskDate");
+        const chosenDate = (dateInputEl && dateInputEl.value) ? dateInputEl.value : todayKey();
         const task = {
           id: "t" + Date.now() + Math.floor(Math.random() * 100),
           title,
+          date: chosenDate,
           start: minutesToHhmm(sMin),
           end: minutesToHhmm(eMin),
           durationMin: Math.max(1, eMin - sMin),
@@ -1827,7 +1918,7 @@
           autoStarted: false
         };
         state.tasks.push(task);
-        if (!state.activeTaskId || !state.running) {
+        if (chosenDate === todayKey() && (!state.activeTaskId || !state.running)) {
           state.activeTaskId = task.id;
           state.running = false;
           state.lastTickMs = null;
@@ -1918,7 +2009,9 @@
         const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
         let changed = false;
 
+        const tkNow = todayKey();
         for (const t of (state.tasks || [])) {
+          if (taskDateKey(t) !== tkNow) continue;
           if (t.status === "missed" || t.status === "done") continue;
           const s = toMinutes(t.start) * 60;
           const e = toMinutes(t.end) * 60;
@@ -1989,6 +2082,30 @@
         }
         render();
       }, 1000);
+
+      const newTaskDateEl = document.getElementById("newTaskDate");
+      const dateTodayBtn = document.getElementById("dateTodayBtn");
+      const dateTomorrowBtn = document.getElementById("dateTomorrowBtn");
+      function updateDateChips() {
+        if (!newTaskDateEl) return;
+        const val = newTaskDateEl.value || todayKey();
+        if (dateTodayBtn) dateTodayBtn.classList.toggle("active", val === todayKey());
+        if (dateTomorrowBtn) dateTomorrowBtn.classList.toggle("active", val === tomorrowKey());
+      }
+      if (newTaskDateEl) {
+        newTaskDateEl.value = todayKey();
+        newTaskDateEl.min = todayKey();
+        newTaskDateEl.addEventListener("change", updateDateChips);
+      }
+      if (dateTodayBtn) dateTodayBtn.addEventListener("click", () => {
+        if (newTaskDateEl) newTaskDateEl.value = todayKey();
+        updateDateChips();
+      });
+      if (dateTomorrowBtn) dateTomorrowBtn.addEventListener("click", () => {
+        if (newTaskDateEl) newTaskDateEl.value = tomorrowKey();
+        updateDateChips();
+      });
+      updateDateChips();
 
       window.addEventListener("popstate", () => {
         if (state.activeTab && state.activeTab !== "time") {
