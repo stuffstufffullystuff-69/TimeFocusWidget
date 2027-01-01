@@ -194,7 +194,7 @@
       width: 100%;
       max-width: 440px;
       margin: 0 auto;
-      padding: max(14px, env(safe-area-inset-top)) 16px calc(108px + env(safe-area-inset-bottom));
+      padding: max(42px, calc(env(safe-area-inset-top) + 14px)) 16px calc(108px + env(safe-area-inset-bottom));
       min-height: 100vh;
       display: flex;
       flex-direction: column;
@@ -1215,18 +1215,41 @@
           const upcoming = [];
           if (state.autoStart !== false) {
             const now = new Date();
-            for (const t of (state.tasks || [])) {
-              if (t.status === "missed" || t.status === "done" || t.autoStarted) continue;
-              const mins = toMinutes(t.start);
-              const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(mins / 60), mins % 60, 0, 0);
-              const triggerMs = dt.getTime();
-              if (triggerMs > nowMs + 2000) {
-                upcoming.push({
-                  id: String(t.id),
-                  title: String(t.title || "Scheduled Task"),
-                  range: formatClockMin(mins, state.use24h) + " – " + formatClockMin(toMinutes(t.end), state.use24h),
-                  triggerAtMs: triggerMs
-                });
+            const pending = (state.tasks || [])
+              .filter(t => t.status !== "missed" && t.status !== "done")
+              .sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
+
+            const atToday = (mins) => new Date(
+              now.getFullYear(), now.getMonth(), now.getDate(),
+              Math.floor(mins / 60), mins % 60, 0, 0
+            ).getTime();
+
+            for (let i = 0; i < pending.length; i++) {
+              const t = pending[i];
+              const sMin = toMinutes(t.start);
+              const eMin = toMinutes(t.end);
+              const sMs = atToday(sMin);
+              const eMs = atToday(eMin);
+              const title = String(t.title || "Scheduled Task");
+              const range = formatClockMin(sMin, state.use24h) + " – " + formatClockMin(eMin, state.use24h);
+              const nextT = pending.find((nt, j) => j > i && toMinutes(nt.start) >= eMin - 1);
+              const nextNote = nextT
+                ? " • Next: " + String(nextT.title || "Task") + " at " + formatClockMin(toMinutes(nextT.start), state.use24h)
+                : "";
+
+              const soonMs = sMs - 5 * 60 * 1000;
+              if (soonMs > nowMs + 2000) {
+                upcoming.push({ id: t.id + "_soon", title: "Coming up in 5 min", range: title + " (" + range + ")", triggerAtMs: soonMs });
+              }
+              if (sMs > nowMs + 2000) {
+                upcoming.push({ id: t.id + "_start", title: "Starting now", range: title + " (" + range + ")", triggerAtMs: sMs });
+              }
+              const endSoonMs = eMs - 5 * 60 * 1000;
+              if (endSoonMs > sMs && endSoonMs > nowMs + 2000) {
+                upcoming.push({ id: t.id + "_endsoon", title: "Ending in 5 min", range: title + nextNote, triggerAtMs: endSoonMs });
+              }
+              if (eMs > sMs && eMs > nowMs + 2000) {
+                upcoming.push({ id: t.id + "_end", title: "Task ended", range: title + nextNote, triggerAtMs: eMs });
               }
             }
           }
@@ -1515,7 +1538,10 @@
       const busyStartTP = createTimePicker12h(document.getElementById("busyStartPicker"), "14:00", null);
       const busyEndTP = createTimePicker12h(document.getElementById("busyEndPicker"), "15:00", null);
 
-      function switchTab(tab) {
+      function switchTab(tab, fromPopState) {
+        if (!fromPopState && tab !== "time" && state.activeTab === "time") {
+          try { history.pushState({ tab: tab }, "", "#" + tab); } catch (e) {}
+        }
         state.activeTab = tab;
         saveState();
         document.querySelectorAll(".tab-panel").forEach(p => {
@@ -1886,15 +1912,73 @@
         setTimeout(hideSplash, 1550);
       }
 
+      // Always keep active task synced to the real wall clock (never stuck after backgrounding)
+      function syncWallClock() {
+        const now = new Date();
+        const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+        let changed = false;
+
+        for (const t of (state.tasks || [])) {
+          if (t.status === "missed" || t.status === "done") continue;
+          const s = toMinutes(t.start) * 60;
+          const e = toMinutes(t.end) * 60;
+          const dur = Math.max(60, e - s);
+          if (nowSec >= s && nowSec < e) {
+            const realElapsed = Math.max(0, Math.min(dur, nowSec - s));
+            if (Math.abs((t.elapsedSec || 0) - realElapsed) > 1.5) {
+              t.elapsedSec = realElapsed;
+              changed = true;
+            }
+            if (state.autoStart !== false && !t.autoStarted) {
+              t.autoStarted = true;
+              state.activeTaskId = t.id;
+              state.running = true;
+              state.lastTickMs = Date.now();
+              playChime();
+              showToast("Started: " + t.title);
+              changed = true;
+            }
+            if (state.activeTaskId === t.id && !state.running && state.autoStart !== false) {
+              state.running = true;
+              state.lastTickMs = Date.now();
+            }
+          }
+        }
+        if (changed) saveState();
+      }
+
+      syncWallClock();
+      syncAndroidNotifications();
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+          syncWallClock();
+          syncAndroidNotifications();
+          render();
+        }
+      });
+      window.addEventListener("focus", () => {
+        syncWallClock();
+        render();
+      });
+
       // 1-second loop
       setInterval(() => {
+        syncWallClock();
         checkAutoStart();
         const act = getActiveTask();
         if (state.running && act) {
-          const nowMs = Date.now();
-          const dt = state.lastTickMs ? Math.max(0, (nowMs - state.lastTickMs) / 1000) : 1;
-          state.lastTickMs = nowMs;
-          act.elapsedSec = (act.elapsedSec || 0) + dt;
+          const now = new Date();
+          const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+          const s = toMinutes(act.start) * 60;
+          const e = toMinutes(act.end) * 60;
+          if (nowSec >= s && nowSec < e) {
+            act.elapsedSec = Math.max(0, Math.min(e - s, nowSec - s));
+          } else {
+            const nowMs = Date.now();
+            const dt = state.lastTickMs ? Math.max(0, (nowMs - state.lastTickMs) / 1000) : 1;
+            state.lastTickMs = nowMs;
+            act.elapsedSec = (act.elapsedSec || 0) + dt;
+          }
           if (act.elapsedSec >= act.durationMin * 60) {
             act.elapsedSec = act.durationMin * 60;
             state.running = false;
@@ -1902,10 +1986,23 @@
             playChime();
             showToast("Finished: " + act.title);
           }
-          saveState();
         }
         render();
       }, 1000);
+
+      window.addEventListener("popstate", () => {
+        if (state.activeTab && state.activeTab !== "time") {
+          switchTab("time", true);
+        }
+      });
+
+      window.__theOneHandleBack = () => {
+        if (state.activeTab && state.activeTab !== "time") {
+          switchTab("time");
+          return true;
+        }
+        return false;
+      };
 
       switchTab(state.activeTab || "time");
       render();
