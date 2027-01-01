@@ -1,4 +1,4 @@
-name: Build Android APK
+ name: Build Android APK
 
 on:
   push:
@@ -18,13 +18,22 @@ jobs:
 
       - uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: the-one-android-debug-keystore-v1
+          path: .signing/the-one.keystore
+          key: the-one-fixed-keystore-v2
 
       - name: Create Android project from index.html
         run: |
-          mkdir -p app/src/main/assets app/src/main/java/com/timefocus/widget app/src/main/res/drawable app/src/main/res/values
+          mkdir -p .signing app/src/main/assets app/src/main/java/com/timefocus/widget app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26 app/src/main/res/values
           cp index.html app/src/main/assets/index.html
+
+          if [ ! -f .signing/the-one.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore .signing/the-one.keystore \
+              -alias theone \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=The One,O=The One,C=IN"
+          fi
 
           python3 -m pip install --quiet pillow || pip install --break-system-packages --quiet pillow
           python3 - << 'PY'
@@ -35,17 +44,41 @@ jobs:
           html = Path("index.html").read_text(encoding="utf-8")
           m = re.search(r'id="theOneLogoImg" src="data:image/[^;]+;base64,([^"]+)"', html)
           assert m, "theOneLogoImg not found in index.html"
-          raw = base64.b64decode(m.group(1))
-          logo = Image.open(io.BytesIO(raw)).convert("RGBA")
+          logo = Image.open(io.BytesIO(base64.b64decode(m.group(1)))).convert("RGBA")
 
-          size = 512
-          inner = 360
-          logo_resized = logo.resize((inner, inner), Image.LANCZOS)
-          bg = Image.new("RGBA", (size, size), (0, 0, 0, 255))
-          offset = (size - inner) // 2
-          bg.paste(logo_resized, (offset, offset), logo_resized)
-          bg.convert("RGB").save("app/src/main/res/drawable/ic_launcher.png", format="PNG")
+          fg = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+          fg_logo = logo.resize((240, 240), Image.LANCZOS)
+          fg.paste(fg_logo, ((432 - 240) // 2, (432 - 240) // 2), fg_logo)
+          fg.save("app/src/main/res/drawable/ic_launcher_fg.png", format="PNG")
+
+          legacy = Image.new("RGBA", (512, 512), (0, 0, 0, 255))
+          lg_logo = logo.resize((360, 360), Image.LANCZOS)
+          legacy.paste(lg_logo, ((512 - 360) // 2, (512 - 360) // 2), lg_logo)
+          legacy.convert("RGB").save("app/src/main/res/drawable/ic_launcher.png", format="PNG")
           PY
+
+          cat << 'EOF' > app/src/main/res/values/colors.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_bg">#000000</color>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_fg" />
+          </adaptive-icon>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_fg" />
+          </adaptive-icon>
+          EOF
 
           cat << 'EOF' > settings.gradle
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
@@ -74,7 +107,20 @@ jobs:
                   minSdk 24
                   targetSdk 34
                   versionCode ${GITHUB_RUN_NUMBER:-1}
-                  versionName "2.1"
+                  versionName "2.3"
+              }
+              signingConfigs {
+                  debug {
+                      storeFile file("../.signing/the-one.keystore")
+                      storePassword "android"
+                      keyAlias "theone"
+                      keyPassword "android"
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.debug
+                  }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -91,7 +137,12 @@ jobs:
               <uses-permission android:name="android.permission.WAKE_LOCK" />
               <uses-permission android:name="android.permission.VIBRATE" />
 
-              <application android:allowBackup="true" android:icon="@drawable/ic_launcher" android:label="The One" android:theme="@style/AppTheme">
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:label="The One"
+                  android:theme="@style/AppTheme">
                   <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -107,9 +158,12 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
-                  <item name="android:windowBackground">#000000</item>
-                  <item name="android:statusBarColor">#000000</item>
-                  <item name="android:navigationBarColor">#000000</item>
+                  <item name="android:windowBackground">#f6f2ea</item>
+                  <item name="android:statusBarColor">@android:color/transparent</item>
+                  <item name="android:navigationBarColor">@android:color/transparent</item>
+                  <item name="android:windowLightStatusBar">true</item>
+                  <item name="android:windowLightNavigationBar">true</item>
+                  <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
               </style>
           </resources>
           EOF
@@ -159,11 +213,10 @@ jobs:
                       ? new Notification.Builder(context, CHANNEL_ID)
                       : new Notification.Builder(context);
 
-                  String body = (title != null ? title : "Scheduled task");
-                  if (range != null && !range.isEmpty()) body = body + " (" + range + ")";
+                  String body = (range != null && !range.isEmpty()) ? range : "Scheduled task";
 
-                  b.setSmallIcon(R.drawable.ic_launcher)
-                   .setContentTitle("The One")
+                  b.setSmallIcon(R.drawable.ic_launcher_fg)
+                   .setContentTitle(title != null ? title : "The One")
                    .setContentText(body)
                    .setAutoCancel(true)
                    .setContentIntent(contentIntent);
@@ -193,6 +246,8 @@ jobs:
           import android.graphics.Color;
           import android.os.Build;
           import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
@@ -211,6 +266,20 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+
+                  getWindow().setStatusBarColor(Color.TRANSPARENT);
+                  getWindow().setNavigationBarColor(Color.TRANSPARENT);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      getWindow().setAttributes(lp);
+                  }
+                  int uiFlags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                      | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                      | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) uiFlags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) uiFlags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                  getWindow().getDecorView().setSystemUiVisibility(uiFlags);
 
                   if (Build.VERSION.SDK_INT >= 33) {
                       if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -261,7 +330,7 @@ jobs:
                           for (int i = 0; i < arr.length(); i++) {
                               JSONObject obj = arr.getJSONObject(i);
                               String id = obj.optString("id", "task_" + i);
-                              String title = obj.optString("title", "Scheduled Task");
+                              String title = obj.optString("title", "The One");
                               String range = obj.optString("range", "");
                               long triggerAtMs = obj.optLong("triggerAtMs", 0L);
                               if (triggerAtMs <= System.currentTimeMillis() + 1000L) continue;
@@ -294,8 +363,15 @@ jobs:
 
               @Override
               public void onBackPressed() {
-                  if (webView != null && webView.canGoBack()) webView.goBack();
-                  else super.onBackPressed();
+                  if (webView != null) {
+                      webView.evaluateJavascript("window.__theOneHandleBack ? window.__theOneHandleBack() : false", value -> {
+                          if (!"true".equals(value)) {
+                              runOnUiThread(() -> MainActivity.super.onBackPressed());
+                          }
+                      });
+                  } else {
+                      super.onBackPressed();
+                  }
               }
           }
           EOF
