@@ -1,4 +1,4 @@
-name: Build Android APK
+ name: Build Android APK
 
 on:
   push:
@@ -38,7 +38,6 @@ jobs:
           raw = base64.b64decode(m.group(1))
           logo = Image.open(io.BytesIO(raw)).convert("RGBA")
 
-          # Center chrome T logo on pure black square with safe padding for rounded launchers
           size = 512
           inner = 360
           logo_resized = logo.resize((inner, inner), Image.LANCZOS)
@@ -75,7 +74,7 @@ jobs:
                   minSdk 24
                   targetSdk 34
                   versionCode ${GITHUB_RUN_NUMBER:-1}
-                  versionName "2.0"
+                  versionName "2.1"
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -87,6 +86,11 @@ jobs:
           cat << 'EOF' > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.VIBRATE" />
+
               <application android:allowBackup="true" android:icon="@drawable/ic_launcher" android:label="The One" android:theme="@style/AppTheme">
                   <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
                       <intent-filter>
@@ -94,6 +98,7 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
+                  <receiver android:name=".TaskNotifyReceiver" android:exported="false" />
               </application>
           </manifest>
           EOF
@@ -109,21 +114,110 @@ jobs:
           </resources>
           EOF
 
+          cat << 'EOF' > app/src/main/java/com/timefocus/widget/TaskNotifyReceiver.java
+          package com.timefocus.widget;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.media.RingtoneManager;
+          import android.os.Build;
+
+          public class TaskNotifyReceiver extends BroadcastReceiver {
+              private static final String CHANNEL_ID = "the_one_tasks";
+
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  String title = intent.getStringExtra("title");
+                  String range = intent.getStringExtra("range");
+                  int notifId = intent.getIntExtra("notifId", (int) System.currentTimeMillis());
+
+                  NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm == null) return;
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel ch = new NotificationChannel(
+                          CHANNEL_ID,
+                          "Task Alerts",
+                          NotificationManager.IMPORTANCE_HIGH
+                      );
+                      ch.setDescription("Alerts when scheduled tasks begin in The One");
+                      ch.enableVibration(true);
+                      nm.createNotificationChannel(ch);
+                  }
+
+                  Intent openIntent = new Intent(context, MainActivity.class);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                  int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                  PendingIntent contentIntent = PendingIntent.getActivity(context, notifId, openIntent, piFlags);
+
+                  Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                      ? new Notification.Builder(context, CHANNEL_ID)
+                      : new Notification.Builder(context);
+
+                  String body = (title != null ? title : "Scheduled task");
+                  if (range != null && !range.isEmpty()) body = body + " (" + range + ")";
+
+                  b.setSmallIcon(R.drawable.ic_launcher)
+                   .setContentTitle("The One")
+                   .setContentText(body)
+                   .setAutoCancel(true)
+                   .setContentIntent(contentIntent);
+
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                      b.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
+                      b.setPriority(Notification.PRIORITY_HIGH);
+                  }
+
+                  nm.notify(notifId, b.build());
+              }
+          }
+          EOF
+
           cat << 'EOF' > app/src/main/java/com/timefocus/widget/MainActivity.java
           package com.timefocus.widget;
+
+          import android.Manifest;
           import android.annotation.SuppressLint;
           import android.app.Activity;
+          import android.app.AlarmManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
           import android.graphics.Color;
+          import android.os.Build;
           import android.os.Bundle;
+          import android.webkit.JavascriptInterface;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.util.HashSet;
+          import java.util.Set;
+
           public class MainActivity extends Activity {
               private WebView webView;
+              private static final String PREFS = "the_one_alarms";
+              private static final String KEY_IDS = "alarm_ids";
+
               @SuppressLint("SetJavaScriptEnabled")
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                          requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
+                      }
+                  }
+
                   webView = new WebView(this);
                   webView.setBackgroundColor(Color.parseColor("#000000"));
                   WebSettings s = webView.getSettings();
@@ -134,10 +228,70 @@ jobs:
                   s.setLoadWithOverviewMode(true);
                   s.setUseWideViewPort(true);
                   s.setMediaPlaybackRequiresUserGesture(false);
+                  webView.addJavascriptInterface(new NotifyBridge(this), "AndroidNotify");
                   webView.setWebViewClient(new WebViewClient());
                   setContentView(webView);
                   webView.loadUrl("file:///android_asset/index.html");
               }
+
+              private static class NotifyBridge {
+                  private final Context ctx;
+                  NotifyBridge(Context ctx) { this.ctx = ctx.getApplicationContext(); }
+
+                  @JavascriptInterface
+                  public void syncTasks(String jsonArrayStr) {
+                      AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+                      if (am == null) return;
+                      SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                      int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+
+                      Set<String> oldIds = sp.getStringSet(KEY_IDS, new HashSet<String>());
+                      for (String idStr : oldIds) {
+                          try {
+                              int reqCode = Integer.parseInt(idStr);
+                              Intent ci = new Intent(ctx, TaskNotifyReceiver.class);
+                              PendingIntent cpi = PendingIntent.getBroadcast(ctx, reqCode, ci, piFlags);
+                              am.cancel(cpi);
+                          } catch (Exception ignored) {}
+                      }
+
+                      Set<String> newIds = new HashSet<>();
+                      try {
+                          JSONArray arr = new JSONArray(jsonArrayStr);
+                          for (int i = 0; i < arr.length(); i++) {
+                              JSONObject obj = arr.getJSONObject(i);
+                              String id = obj.optString("id", "task_" + i);
+                              String title = obj.optString("title", "Scheduled Task");
+                              String range = obj.optString("range", "");
+                              long triggerAtMs = obj.optLong("triggerAtMs", 0L);
+                              if (triggerAtMs <= System.currentTimeMillis() + 1000L) continue;
+
+                              int reqCode = Math.abs(id.hashCode());
+                              Intent ni = new Intent(ctx, TaskNotifyReceiver.class);
+                              ni.putExtra("title", title);
+                              ni.putExtra("range", range);
+                              ni.putExtra("notifId", reqCode);
+                              PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, ni, piFlags);
+
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                  if (am.canScheduleExactAlarms()) {
+                                      am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                                  } else {
+                                      am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                                  }
+                              } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                  am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                              } else {
+                                  am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                              }
+                              newIds.add(String.valueOf(reqCode));
+                          }
+                      } catch (Exception ignored) {}
+
+                      sp.edit().putStringSet(KEY_IDS, newIds).apply();
+                  }
+              }
+
               @Override
               public void onBackPressed() {
                   if (webView != null && webView.canGoBack()) webView.goBack();
@@ -156,3 +310,4 @@ jobs:
         with:
           name: TheOne-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+    
