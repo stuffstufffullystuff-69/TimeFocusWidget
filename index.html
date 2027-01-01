@@ -1208,8 +1208,35 @@
       let resetArm = false;
       let audioCtx = null;
 
+      function syncAndroidNotifications() {
+        try {
+          if (!window.AndroidNotify || typeof window.AndroidNotify.syncTasks !== "function") return;
+          const nowMs = Date.now();
+          const upcoming = [];
+          if (state.autoStart !== false) {
+            const now = new Date();
+            for (const t of (state.tasks || [])) {
+              if (t.status === "missed" || t.status === "done" || t.autoStarted) continue;
+              const mins = toMinutes(t.start);
+              const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(mins / 60), mins % 60, 0, 0);
+              const triggerMs = dt.getTime();
+              if (triggerMs > nowMs + 2000) {
+                upcoming.push({
+                  id: String(t.id),
+                  title: String(t.title || "Scheduled Task"),
+                  range: formatClockMin(mins, state.use24h) + " – " + formatClockMin(toMinutes(t.end), state.use24h),
+                  triggerAtMs: triggerMs
+                });
+              }
+            }
+          }
+          window.AndroidNotify.syncTasks(JSON.stringify(upcoming));
+        } catch (e) {}
+      }
+
       function saveState() {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+        syncAndroidNotifications();
       }
 
       function showToast(msg) {
